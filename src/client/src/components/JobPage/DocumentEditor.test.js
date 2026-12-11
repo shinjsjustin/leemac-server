@@ -193,3 +193,50 @@ test('Cancel calls onClose', async () => {
   await click(button(c, 'Cancel'));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+const PACKING = { ...FORM, type: 'packing' };
+const ship = (c, row) => c.querySelector(`input[aria-label="Ship part ${row}"]`);
+
+test('packing shows a tick box per part, all ticked when parts have no include key', async () => {
+  getDocumentForm.mockResolvedValue({ ok: true, data: PACKING });
+  const { c } = await setup({ type: 'packing' });
+  expect(ship(c, 1).checked).toBe(true);
+  expect(ship(c, 2).checked).toBe(true);
+});
+
+test('other document types have no tick box', async () => {
+  const { c } = await setup();
+  expect(ship(c, 1)).toBeNull();
+});
+
+test('unticking a part saves include false for it and keeps quantity editable', async () => {
+  saveDocument.mockResolvedValue({ ok: true, data: {} });
+  getDocumentForm.mockResolvedValue({ ok: true, data: PACKING });
+  const { c } = await setup({ type: 'packing' });
+  await click(ship(c, 2));
+  await type(partInput(c, 1, 'quantity'), '3');
+  await click(button(c, 'Save'));
+  const sent = saveDocument.mock.calls[0][2].parts;
+  expect(sent[0]).toEqual({ ...FORM.parts[0], quantity: '3' });
+  expect(sent[1]).toEqual({ ...FORM.parts[1], include: false });
+});
+
+test('packing Save with every part unticked shows a message and does not save', async () => {
+  getDocumentForm.mockResolvedValue({ ok: true, data: PACKING });
+  const { c, onSaved } = await setup({ type: 'packing' });
+  await click(ship(c, 1));
+  await click(ship(c, 2));
+  await click(button(c, 'Save'));
+  expect(c.querySelector('[role="alert"]').textContent).toBe('Pick at least one part to ship');
+  expect(saveDocument).not.toHaveBeenCalled();
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+test('Refill on packing shows every refilled part ticked', async () => {
+  getDocumentForm.mockResolvedValue({ ok: true, data: { ...PACKING, parts: [{ ...FORM.parts[0], include: false }] } });
+  refillDocument.mockResolvedValue({ ok: true, data: { ...REFILLED, type: 'packing' } });
+  const { c } = await setup({ type: 'packing' });
+  expect(ship(c, 1).checked).toBe(false);
+  await click(button(c, 'Refill from job'));
+  expect(ship(c, 1).checked).toBe(true);
+});

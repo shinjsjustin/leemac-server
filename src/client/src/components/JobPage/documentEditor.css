@@ -8,3 +8,4 @@
 .admin-shell .de-error{margin:12px 0 0;color:#c63a2b;font-size:13px}
 .admin-shell .de-actions{display:flex;gap:8px;margin-top:18px}
 .admin-shell .de-actions .jh-save{margin-top:0}
+.admin-shell .de-parts .de-pick input{width:auto}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getDocumentForm, refillDocument, saveDocument } from '../../api/jobDocumentsApi';
+import { isPicked, setPicked, hasPickedPart } from './packingPick';
 import './jobHeader.css';
 import './documentEditor.css';
 
@@ -46,6 +47,7 @@ function TextField({ label, path, fields, onChange, type = 'text' }) {
 }
 
 export default function DocumentEditor({ jobId, type, label, onSaved, onClose }) {
+  const isPacking = type === 'packing';
   const [doc, setDoc] = useState(null);
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -65,6 +67,8 @@ export default function DocumentEditor({ jobId, type, label, onSaved, onClose })
       ...prev,
       parts: prev.parts.map((part, i) => (i === index ? { ...part, [key]: value } : part)),
     }));
+  const pickPart = (index, picked) =>
+    setDoc((prev) => ({ ...prev, parts: setPicked(prev.parts, index, picked) }));
   const addPart = () => setDoc((prev) => ({ ...prev, parts: [...prev.parts, EMPTY_PART] }));
   const removePart = (index) =>
     setDoc((prev) => ({ ...prev, parts: prev.parts.filter((_, i) => i !== index) }));
@@ -77,8 +81,12 @@ export default function DocumentEditor({ jobId, type, label, onSaved, onClose })
   }
 
   async function save() {
-    setIsSaving(true);
     setError('');
+    if (isPacking && !hasPickedPart(doc.parts)) {
+      setError('Pick at least one part to ship');
+      return;
+    }
+    setIsSaving(true);
     const result = await saveDocument(jobId, type, { fields: doc.fields, parts: doc.parts });
     setIsSaving(false);
     if (!result.ok) {
@@ -121,13 +129,23 @@ export default function DocumentEditor({ jobId, type, label, onSaved, onClose })
             </div>
             <table className="de-parts">
               <thead>
-                <tr>{PART_COLUMNS.map(([key, text]) => <th key={key}>{text}</th>)}<th /></tr>
+                <tr>{isPacking && <th>Ship</th>}{PART_COLUMNS.map(([key, text]) => <th key={key}>{text}</th>)}<th /></tr>
               </thead>
               <tbody>
                 {doc.parts.map((part, index) => (
                   // Parts have no stable id and rows are only added or removed by index.
                   // eslint-disable-next-line react/no-array-index-key
                   <tr key={index}>
+                    {isPacking && (
+                      <td className="de-pick">
+                        <input
+                          type="checkbox"
+                          aria-label={`Ship part ${index + 1}`}
+                          checked={isPicked(part)}
+                          onChange={(e) => pickPart(index, e.target.checked)}
+                        />
+                      </td>
+                    )}
                     {PART_COLUMNS.map(([key, text]) => (
                       <td key={key}>
                         <input
