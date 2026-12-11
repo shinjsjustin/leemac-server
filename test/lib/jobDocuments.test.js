@@ -14,7 +14,7 @@ function stubDb({ jobRows = [job], parts = [], files = [], saved = [], next = 8,
         calls,
         execute: async (sql, params) => {
             calls.push({ sql, params });
-            if (/FROM job_document/.test(sql)) return [saved];
+            if (/FROM job_document/.test(sql)) return [Array.isArray(saved) ? saved : saved[params[1]] ? [saved[params[1]]] : []];
             if (/INSERT INTO job_document/.test(sql)) return [{}];
             if (/UPDATE job\b/.test(sql)) return [{}];
             if (/MAX\(/.test(sql)) return [[{ max_number: next - 1 }]];
@@ -423,4 +423,103 @@ test('quote snapshots saved before the click keep their ship date', async () => 
     const jobRows = [{ ...job, invoice_clicked_at: new Date(2026, 2, 5, 9, 0, 0) }];
     const doc = await getDocument(stubDb({ jobRows, saved: [shipSnap('01-01-2026')] }), 7, 'quote');
     assert.equal(doc.fields.dates.ship, '01-01-2026');
+});
+
+const three = [
+    { number: 'P-1', rev: 'A', description: 'Alpha', details: '', quantity: 2, price: 3 },
+    { number: 'P-2', rev: 'A', description: 'Bravo', details: '', quantity: 5, price: 3, include: false },
+    { number: 'P-3', rev: 'A', description: 'Charlie', details: '', quantity: 7, price: 3, include: true },
+];
+const capture = () => {
+    const out = { html: null };
+    out.renderPdf = async (h) => { out.html = h; return Buffer.from('x'); };
+    return out;
+};
+const storedParts = (db) => JSON.parse(db.calls.find((c) => /INSERT INTO job_document/.test(c.sql)).params[3]);
+
+for (const type of ['packing', 'shipping']) {
+    test(`${type} save renders only ticked parts and stores the full list with flags`, async () => {
+        const db = stubDb();
+        const r = capture();
+        await saveDocument(db, 7, type, { fields: snapFields, parts: three }, {}, { renderPdf: r.renderPdf, now });
+        assert.match(r.html, /Alpha/);
+        assert.match(r.html, /Charlie/);
+        assert.doesNotMatch(r.html, /Bravo/);
+        assert.deepEqual(storedParts(db), three);
+    });
+
+    test(`${type} make renders only ticked parts of the saved snapshot`, async () => {
+        const row = { ...savedRow, parts: JSON.stringify(three) };
+        const r = capture();
+        await makeDocument(stubDb({ saved: { [type]: row } }), 7, type, { renderPdf: r.renderPdf, now });
+        assert.doesNotMatch(r.html, /Bravo/);
+        assert.match(r.html, /Charlie/);
+    });
+}
+
+test('packing save counts only ticked parts: 2 lines and 9 pieces', async () => {
+    const r = capture();
+    await saveDocument(stubDb(), 7, 'packing', { fields: snapFields, parts: three }, {}, { renderPdf: r.renderPdf, now });
+    assert.match(r.html, /2 lines · 9 pcs/);
+});
+
+test('packing save with every part unticked answers 400 and stores nothing', async () => {
+    const db = stubDb();
+    let rendered = false;
+    const parts = three.map((p) => ({ ...p, include: false }));
+    const err = await rejection(saveDocument(db, 7, 'packing', { fields: snapFields, parts }, {}, { renderPdf: async () => { rendered = true; return Buffer.from('x'); }, now }));
+    assert.equal(err.status, 400);
+    assert.equal(err.message, 'Pick at least one part to ship');
+    assert.equal(rendered, false);
+    assert.equal(db.calls.some((c) => /INSERT|UPDATE/.test(c.sql)), false);
+});
+
+test('quote and invoice render unticked parts unchanged', async () => {
+    for (const type of ['quote', 'invoice']) {
+        const r = capture();
+        await saveDocument(stubDb(), 7, type, { fields: { ...snapFields, invoiceNumber: '55' }, parts: three }, {}, { renderPdf: r.renderPdf, now });
+        assert.match(r.html, /Bravo/);
+    }
+});
+
+const packingRow = (savedAt) => ({ ...savedRow, saved_at: savedAt, parts: JSON.stringify(three) });
+const shippingRow = (savedAt) => ({ ...savedRow, saved_at: savedAt, parts: JSON.stringify(snapParts) });
+
+test('shipping getDocument uses packing ticked parts when packing was saved later', async () => {
+    const saved = { packing: packingRow('2026-01-05 00:00:00'), shipping: shippingRow('2026-01-03 00:00:00') };
+    const doc = await getDocument(stubDb({ saved }), 7, 'shipping');
+    assert.equal(doc.saved, true);
+    assert.deepEqual(doc.parts.map((p) => p.number), ['P-1', 'P-3']);
+    assert.equal(doc.fields.customer.name, 'Snap Co');
+});
+
+test('shipping getDocument keeps its own parts when saved after packing', async () => {
+    const saved = { packing: packingRow('2026-01-03 00:00:00'), shipping: shippingRow('2026-01-05 00:00:00') };
+    assert.deepEqual((await getDocument(stubDb({ saved }), 7, 'shipping')).parts, snapParts);
+});
+
+test('unsaved shipping takes packing ticked parts with job-form fields', async () => {
+    const doc = await getDocument(stubDb({ saved: { packing: packingRow('2026-01-05 00:00:00') } }), 7, 'shipping');
+    assert.equal(doc.saved, false);
+    assert.deepEqual(doc.parts.map((p) => p.number), ['P-1', 'P-3']);
+    assert.equal(doc.fields.customer.name, 'Acme');
+});
+
+test('shipping make uses packing ticked parts when packing is newer or shipping unsaved', async () => {
+    for (const saved of [
+        { packing: packingRow('2026-01-05 00:00:00'), shipping: shippingRow('2026-01-03 00:00:00') },
+        { packing: packingRow('2026-01-05 00:00:00') },
+    ]) {
+        const r = capture();
+        await makeDocument(stubDb({ saved }), 7, 'shipping', { renderPdf: r.renderPdf, now });
+        assert.match(r.html, /Alpha/);
+        assert.doesNotMatch(r.html, /Bravo/);
+    }
+});
+
+test('shipping without a packing snapshot is unchanged and packing never borrows from shipping', async () => {
+    const db = stubDb({ parts: [{ number: 'P-9', quantity: 1, price: 5 }], saved: { shipping: shippingRow('2026-01-03 00:00:00') } });
+    assert.deepEqual((await getDocument(db, 7, 'shipping')).parts, snapParts);
+    const unsaved = await getDocument(stubDb({ parts: [{ number: 'P-9', quantity: 1, price: 5 }] }), 7, 'shipping');
+    assert.equal(unsaved.parts[0].number, 'P-9');
 });

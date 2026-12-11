@@ -5,6 +5,7 @@ const { loadJobSummary } = require('./jobSummary');
 const { insertJobFiles } = require('./jobFiles');
 
 const GATED_TYPES = ['packing', 'shipping', 'invoice'];
+const SHIPPED_TYPES = ['packing', 'shipping'];
 const SITE_SUFFIX = '-site.pdf';
 
 class DocumentError extends Error {
@@ -56,6 +57,18 @@ function adjustSnapshot(type, summary, row) {
     return adjusted;
 }
 
+// A part is ticked unless include is false; only packing and shipping print just the ticked ones.
+const isTicked = (part) => part.include !== false;
+const printedParts = (type, parts) => (SHIPPED_TYPES.includes(type) ? parts.filter(isTicked) : parts);
+
+// Shipping follows packing: when packing was saved after shipping (or shipping is unsaved), its ticked parts apply.
+async function packingTickedParts(db, jobId, type, row) {
+    if (type !== 'shipping') return null;
+    const packing = await loadSaved(db, jobId, 'packing');
+    if (!packing || (row && new Date(packing.saved_at) <= new Date(row.saved_at))) return null;
+    return parseJson(packing.parts).filter(isTicked);
+}
+
 const unsavedDocument = (type, summary) => ({
     type, saved: false, savedAt: null, savedBy: null, fileId: null, ...formFromSummary(summary),
 });
@@ -63,10 +76,14 @@ const unsavedDocument = (type, summary) => ({
 async function getDocument(db, jobId, type) {
     const summary = await loadSummary(db, jobId, type);
     const row = await loadSaved(db, jobId, type);
-    if (!row) return unsavedDocument(type, summary);
+    const packed = await packingTickedParts(db, jobId, type, row);
+    if (!row) {
+        const unsaved = unsavedDocument(type, summary);
+        return packed ? { ...unsaved, parts: packed } : unsaved;
+    }
     return {
         type, saved: true, savedAt: row.saved_at, savedBy: row.saved_by_name, fileId: row.file_id,
-        fields: adjustSnapshot(type, summary, row), parts: parseJson(row.parts),
+        fields: adjustSnapshot(type, summary, row), parts: packed ?? parseJson(row.parts),
     };
 }
 
@@ -131,11 +148,14 @@ async function saveDocument(db, jobId, type, body, user, { renderPdf = defaultRe
     assertSaveBody(body);
     const { fields, parts } = body;
     const summary = await loadSummary(db, jobId, type);
+    if (type === 'packing' && parts.length > 0 && !parts.some(isTicked)) {
+        throw new DocumentError(400, 'Pick at least one part to ship');
+    }
     const saveFields = type === 'invoice'
         ? withInvoiceDate(await withInvoiceNumber(db, jobId, summary, fields), now)
         : fields;
 
-    const pdf = await renderDocumentPdf(renderPdf, type, dataFromForm({ fields: saveFields, parts }));
+    const pdf = await renderDocumentPdf(renderPdf, type, dataFromForm({ fields: saveFields, parts: printedParts(type, parts) }));
     // Written before storePdf so a racing duplicate number (409) leaves no orphan file or snapshot.
     if (type === 'invoice') await writeInvoiceToJob(db, jobId, saveFields.invoiceNumber, now);
     const { fileId } = await storePdf(db, jobId, type, summary, pdf, now);
@@ -159,8 +179,10 @@ async function makeDocument(db, jobId, type, { renderPdf = defaultRenderPdf, now
     const summary = await loadSummary(db, jobId, type);
     const row = await loadSaved(db, jobId, type);
     const form = row ? { fields: adjustSnapshot(type, summary, row), parts: parseJson(row.parts) } : formFromSummary(summary);
+    const packed = await packingTickedParts(db, jobId, type, row);
+    const parts = printedParts(type, packed ?? form.parts);
 
-    const pdf = await renderDocumentPdf(renderPdf, type, dataFromForm(form));
+    const pdf = await renderDocumentPdf(renderPdf, type, dataFromForm({ ...form, parts }));
     const { fileId, filename } = await storePdf(db, jobId, type, summary, pdf, now);
     return { type, fileId, filename };
 }

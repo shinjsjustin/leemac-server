@@ -182,3 +182,38 @@ test('GET /documents?id=7 reaches the real latestDocuments and replies with down
     assert.equal(res.body.order.download_name, undefined);
     assert.equal(res.body.quote.filename, 'Quote-13708-20260102-000000-site.pdf');
 });
+
+test('PUT save with the client body and an unticked part renders the ticked parts and stores all', async () => {
+    const jobDocuments = require('../../src/lib/jobDocuments');
+    const job = { job_number: 'J1', company_name: 'Acme', tax_code: 0, tax: 0, tax_percent: 0, invoice_clicked_at: new Date(2026, 0, 1) };
+    const calls = [];
+    const stubDb = {
+        execute: async (sql, params) => {
+            calls.push({ sql, params });
+            if (/FROM job_document/.test(sql)) return [[]];
+            if (/INSERT INTO job_document/.test(sql)) return [{}];
+            if (/INSERT INTO uploaded_files/.test(sql)) return [{ insertId: 9 }];
+            if (/JOIN company/.test(sql)) return [[job]];
+            if (/FROM job_part/.test(sql)) return [[]];
+            throw new Error(`unexpected sql ${sql}`);
+        },
+    };
+    let html;
+    const renderPdf = async (h) => { html = h; return Buffer.from('PDF'); };
+    saveDocument = (db, id, type, body, u) => jobDocuments.saveDocument(stubDb, id, type, body, u, { renderPdf });
+    const parts = [
+        { number: 'P-1', rev: 'A', description: 'Alpha', details: '', quantity: 2, price: 3, include: true },
+        { number: 'P-2', rev: 'A', description: 'Bravo', details: '', quantity: 5, price: 3, include: false },
+    ];
+    const fields = {
+        customer: { name: 'Acme', line1: '', line2: '', attention: '' }, reference: '',
+        dates: { created: '', po: '', due: '', invoice: '', ship: '' }, poNumber: '', invoiceNumber: '',
+        tax: { flag: 'N', percent: 0, amount: 0 },
+    };
+    const res = await request('PUT', '/documents/save?id=7&type=packing', { fields, parts });
+    assert.equal(res.status, 200);
+    assert.match(html, /Alpha/);
+    assert.doesNotMatch(html, /Bravo/);
+    const insert = calls.find((c) => /INSERT INTO job_document/.test(c.sql));
+    assert.deepEqual(JSON.parse(insert.params[3]), parts);
+});
