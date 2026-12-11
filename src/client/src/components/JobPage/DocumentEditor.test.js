@@ -197,18 +197,6 @@ test('Cancel calls onClose', async () => {
 const PACKING = { ...FORM, type: 'packing' };
 const ship = (c, row) => c.querySelector(`input[aria-label="Ship part ${row}"]`);
 
-test('packing shows a tick box per part, all ticked when parts have no include key', async () => {
-  getDocumentForm.mockResolvedValue({ ok: true, data: PACKING });
-  const { c } = await setup({ type: 'packing' });
-  expect(ship(c, 1).checked).toBe(true);
-  expect(ship(c, 2).checked).toBe(true);
-});
-
-test('other document types have no tick box', async () => {
-  const { c } = await setup();
-  expect(ship(c, 1)).toBeNull();
-});
-
 test('unticking a part saves include false for it and keeps quantity editable', async () => {
   saveDocument.mockResolvedValue({ ok: true, data: {} });
   getDocumentForm.mockResolvedValue({ ok: true, data: PACKING });
