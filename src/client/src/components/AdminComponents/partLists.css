@@ -33,3 +33,24 @@
 .part-lists-share-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .part-lists-share-members li{display:flex;gap:8px;align-items:center}
 .part-lists-share small,.part-lists-hidden{color:#6b7280;font-size:12px}
+/* Drawing card grid. No z-index, opacity or transform on wrappers: it would trap the Lists menu. */
+.admin-shell .part-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;padding:12px 0}
+.admin-shell .part-card{position:relative;display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px;border:1px solid #dde1e6;border-radius:8px;background:#fff;color:var(--ink);text-align:left}
+.admin-shell .part-card:hover{border-color:#2b55c0}
+.admin-shell .part-card-number{height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.admin-shell .part-card-link{color:inherit;outline:none}
+.admin-shell .part-card-link::after{content:"";position:absolute;inset:0;border-radius:8px}
+.admin-shell .part-card-link:focus-visible::after{outline:2px solid #2b55c0;outline-offset:2px}
+.admin-shell .part-card-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;height:36px;line-height:18px;margin:0;overflow:hidden;overflow-wrap:anywhere;color:#6f7885}
+.admin-shell .part-card-hidden{height:16px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6b7280;font-size:12px}
+.admin-shell .part-card-tick{position:absolute;top:14px;left:14px;width:18px;height:18px;margin:0;cursor:pointer}
+.admin-shell .part-card .part-lists-menu{align-self:flex-start}
+.admin-shell .part-card .part-lists-menu > .search-button,.admin-shell .part-card-button-space{box-sizing:border-box;height:30px;margin:0}
+.admin-shell .part-card .portal-tile{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;padding:0;border:1px solid #eceef1;border-radius:6px;background:#fff;overflow:hidden}
+.admin-shell .part-card .portal-tile--ready img{width:100%;height:100%;object-fit:contain;display:block}
+.admin-shell .part-card .portal-tile--empty{background:#f7f8fa;color:#6f7885;padding:4px;text-align:center;font-size:11px}
+.admin-shell .part-card .portal-tile--skeleton{border-color:transparent;background:linear-gradient(100deg,#eceff3 30%,#f7f8fa 50%,#eceff3 70%) #eceff3;background-size:200% 100%;animation:part-card-sweep 1.4s ease-in-out infinite}
+@keyframes part-card-sweep{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (max-width:600px){
+.admin-shell .part-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}

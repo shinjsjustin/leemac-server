@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { enqueue as sharedEnqueue } from './drawingQueue';
 import '../Styling/PortalTile.css';
 
-export default function DrawingTile({ file, width, aspect, onOpen, enqueue = sharedEnqueue }) {
+export default function DrawingTile({ file, width, aspect, onOpen, enqueue = sharedEnqueue, isStatic = false }) {
   const boxRef = useRef(null);
   const [isVisible, setIsVisible] = useState(false);
   const [result, setResult] = useState(null);
@@ -43,6 +43,9 @@ export default function DrawingTile({ file, width, aspect, onOpen, enqueue = sha
     return <div className="portal-tile portal-tile--empty" style={boxStyle}>No drawing</div>;
   }
   if (isBroken || (result && !result.ok)) {
+    if (isStatic) {
+      return <div className="portal-tile portal-tile--empty" style={boxStyle}>Preview unavailable</div>;
+    }
     return (
       <button
         type="button"
@@ -58,6 +61,10 @@ export default function DrawingTile({ file, width, aspect, onOpen, enqueue = sha
   if (!result) {
     return <div ref={boxRef} className="portal-tile portal-tile--skeleton" style={boxStyle} data-loading="true" />;
   }
+  const image = <img src={result.src} alt={`Drawing ${file.filename}`} onError={() => setIsBroken(true)} />;
+  if (isStatic) {
+    return <div className="portal-tile portal-tile--ready" style={boxStyle}>{image}</div>;
+  }
   return (
     <button
       type="button"
@@ -66,7 +73,7 @@ export default function DrawingTile({ file, width, aspect, onOpen, enqueue = sha
       aria-label={`Open drawing ${file.filename}`}
       onClick={() => onOpen && onOpen(file)}
     >
-      <img src={result.src} alt={`Drawing ${file.filename}`} onError={() => setIsBroken(true)} />
+      {image}
     </button>
   );
 }

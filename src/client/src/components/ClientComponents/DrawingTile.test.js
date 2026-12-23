@@ -87,6 +87,30 @@ describe('DrawingTile', () => {
     expect(onOpen).toHaveBeenCalledWith(FILE);
   });
 
+  describe('when static', () => {
+    beforeEach(() => { delete global.IntersectionObserver; });
+
+    it('shows the ready image with no button', async () => {
+      const c = await mount(<DrawingTile file={FILE} width={300} aspect={1} isStatic />);
+      expect(c.querySelector('img').getAttribute('src')).toBe('data:img');
+      expect(c.querySelector('button')).toBeNull();
+    });
+
+    it('shows Preview unavailable with no button when the render fails', async () => {
+      enqueue.mockReturnValue({ promise: Promise.resolve({ ok: false }), cancel });
+      const c = await mount(<DrawingTile file={FILE} width={300} aspect={1} isStatic />);
+      expect(c.textContent).toBe('Preview unavailable');
+      expect(c.querySelector('button')).toBeNull();
+    });
+
+    it('shows Preview unavailable with no button when the image fails to load', async () => {
+      const c = await mount(<DrawingTile file={FILE} width={300} aspect={1} isStatic />);
+      await act(async () => { c.querySelector('img').dispatchEvent(new Event('error')); });
+      expect(c.textContent).toBe('Preview unavailable');
+      expect(c.querySelector('button')).toBeNull();
+    });
+  });
+
   describe('refresh with a new file object of the same id', () => {
     let setFile;
     function Harness({ initial }) {
