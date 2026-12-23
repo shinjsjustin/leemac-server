@@ -1,0 +1,28 @@
+{
+  "listParts": [
+    {
+      "args": [{ "limit": 40 }],
+      "method": "GET",
+      "path": "/internal/part/getparts?limit=40",
+      "body": null
+    },
+    {
+      "args": [{ "number": "A&1 50%_#", "description": "A&1 50%_#", "limit": 40 }],
+      "method": "GET",
+      "path": "/internal/part/getparts?number=A%261%2050%25_%23&description=A%261%2050%25_%23&limit=40",
+      "body": null
+    },
+    {
+      "args": [{ "limit": 40, "inList": 3 }],
+      "method": "GET",
+      "path": "/internal/part/getparts?limit=40&inList=3",
+      "body": null
+    },
+    {
+      "args": [{ "limit": 40, "beforeId": 812, "notInList": 3 }],
+      "method": "GET",
+      "path": "/internal/part/getparts?limit=40&beforeId=812&notInList=3",
+      "body": null
+    }
+  ]
+}
