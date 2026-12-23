@@ -117,13 +117,20 @@ const partLists = () => [
   { id: 2, name: 'Spares', part_ids: [9002], owner: 'proof' },
 ];
 
-const partRows = () => [0, 1, 2].map((i) => ({
-  id: FIRST_FIXTURE_PART_ID + i,
-  number: `HSX-BRACKET-${9000 + i}`,
-  description: 'Mounting bracket, machined from bar stock',
-  latest_drawing: null,
-  drawing_count: 0,
-}));
+const PARTS_PAGE_LIMIT = 40;
+const partRows = (params) => {
+  const listMembers = (name) => partLists().find((list) => list.id === Number(params.get(name)))?.part_ids ?? [];
+  const parts = [0, 1, 2].map((i) => ({
+    id: FIRST_FIXTURE_PART_ID + i,
+    number: `HSX-BRACKET-${9000 + i}`,
+    description: 'Mounting bracket, machined from bar stock',
+    latest_drawing: null,
+    drawing_count: 0,
+  }))
+    .filter((part) => !params.has('inList') || listMembers('inList').includes(part.id))
+    .filter((part) => !params.has('notInList') || !listMembers('notInList').includes(part.id));
+  return { parts, pagination: { total: parts.length, limit: PARTS_PAGE_LIMIT, offset: 0, hasMore: false } };
+};
 
 const STAGE = {
   machining: { key: 'machining', label: 'Machining' },

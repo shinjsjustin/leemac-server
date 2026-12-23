@@ -116,7 +116,7 @@ test('a pooled part and its PDF appear in GET /getparts, and the part in /search
     await post({ number: 'A-1', description: 'Bracket' });
     await upload(1, fileForm('draw.pdf'));
     const list = await call('GET', '/getparts');
-    assert.deepStrictEqual(list.body, [{
+    assert.deepStrictEqual(list.body.parts, [{
         id: 1, number: 'A-1', description: 'Bracket', drawing_count: 1,
         latest_drawing: { id: 1, filename: 'draw.pdf', mimetype: 'application/pdf' },
     }]);

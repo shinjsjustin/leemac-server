@@ -51,6 +51,8 @@ const PARTS = {
         { id: 3, number: 'C-3', description: 'three' },
     ],
 };
+const COUNT = { match: /COUNT\(\*\)/, rows: [{ total: 3 }] };
+const NONE = { match: /COUNT\(\*\)/, rows: [{ total: 0 }] };
 // Already ordered newest first, as the query's ORDER BY returns them.
 const FILES = {
     match: FILES_SQL,
@@ -64,10 +66,10 @@ const FILES = {
 const filesCalls = () => fakeDb.calls.filter((c) => FILES_SQL.test(c.sql));
 
 test('returns id, number, description, drawing_count and latest_drawing per part', async () => {
-    setRows([PARTS, FILES]);
+    setRows([COUNT, PARTS, FILES]);
     const { status, body } = await getParts();
     assert.strictEqual(status, 200);
-    assert.deepStrictEqual(body, [
+    assert.deepStrictEqual(body.parts, [
         { id: 1, number: 'A-1', description: 'one', drawing_count: 2,
           latest_drawing: { id: 30, filename: 'new.PDF', mimetype: 'application/octet-stream' } },
         { id: 2, number: 'B-2', description: 'two', drawing_count: 1,
@@ -77,7 +79,7 @@ test('returns id, number, description, drawing_count and latest_drawing per part
 });
 
 test('drawings query is one part-level pdf metadata query ordered newest first', async () => {
-    setRows([PARTS, FILES]);
+    setRows([COUNT, PARTS, FILES]);
     await getParts();
     const calls = filesCalls();
     assert.strictEqual(calls.length, 1);
@@ -92,25 +94,25 @@ test('drawings query is one part-level pdf metadata query ordered newest first',
 });
 
 test('number and description filters bind as LIKE params and content is never selected', async () => {
-    setRows([PARTS, FILES]);
+    setRows([COUNT, PARTS, FILES]);
     await getParts('?number=A&description=on');
-    const parts = fakeDb.calls.find((c) => PARTS_SQL.test(c.sql));
+    const parts = fakeDb.calls.find((c) => PARTS_SQL.test(c.sql) && !COUNT.match.test(c.sql));
     assert.match(parts.sql, /number LIKE \?/);
     assert.match(parts.sql, /description LIKE \?/);
     assert.deepStrictEqual(parts.params, ['%A%', '%on%']);
     for (const c of fakeDb.calls) assert.doesNotMatch(c.sql, /\bcontent\b/);
 });
 
-test('returns [] and skips the drawings query when no parts match', async () => {
-    setRows([{ match: PARTS_SQL, rows: [] }, FILES]);
+test('returns an empty page and skips the drawings query when no parts match', async () => {
+    setRows([NONE, { match: PARTS_SQL, rows: [] }, FILES]);
     const { status, body } = await getParts();
     assert.strictEqual(status, 200);
-    assert.deepStrictEqual(body, []);
+    assert.deepStrictEqual(body.parts, []);
     assert.strictEqual(filesCalls().length, 0);
 });
 
 test('returns 500 with a generic error when the drawings query fails', async () => {
-    setRows([PARTS, FILES], FILES_SQL);
+    setRows([COUNT, PARTS, FILES], FILES_SQL);
     const { status, body } = await getParts();
     assert.strictEqual(status, 500);
     assert.deepStrictEqual(body, { error: 'Internal server error' });

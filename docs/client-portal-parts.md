@@ -36,7 +36,18 @@ Drawings are part-level PDFs: files on the part that belong to no job and no not
 
 ## Admin: /api/internal/part/getparts
 
-Staff get the same drawing summary on `GET /api/internal/part/getparts` (behind normal staff auth). Each part row adds `drawing_count` and `latest_drawing`, with the same meaning as above.
+Staff list parts with `GET /api/internal/part/getparts` (behind normal staff auth), one page at a time, newest part first (`id` descending). The reply is `{ parts, pagination: { total, limit, offset, hasMore } }`. Each part row has `id`, `number`, `description`, and the same `drawing_count` and `latest_drawing` as above.
+
+All params are optional and combine:
+
+- `number`, `description`: partial match across all parts. A typed `%`, `_` or `!` matches only that character.
+- `limit`: page size, 40 by default, capped at 100.
+- `offset`: rows to skip, 0 by default.
+- `beforeId`: only parts with a smaller id.
+- `inList`: only parts on this admin part list. An unknown list id gives an empty page.
+- `notInList`: only parts not on this admin part list.
+
+`total` counts the parts matching every filter, `beforeId` included. A `limit`, `beforeId`, `inList` or `notInList` that is not a whole number of at least 1, or an `offset` that is not a whole number of at least 0, answers 400.
 
 ## Pages
 
@@ -48,5 +59,5 @@ The redesign (pages, deploy order and manual checks) is described in [client-por
 - Clicking a part, on the wall or in the rail, opens a drawing window (`DrawingWindows`). Up to 6 windows stay open and tile side by side; opening a 7th closes the oldest. Esc closes the focused window; the dark area or Close all closes every window.
 - Under 768px the wall and rail are replaced by a Parts | Lists switch, and the windows become a swipeable viewer.
 - `/client-part/:id` shows one part with its jobs and all of its drawings.
-- The admin part list keeps its Click to show preview (`PartPdfPreview`): the drawing loads only on click, through its own blob download route, `GET /api/internal/part/blob/download`, and shows 1 of N drawings.
+- The admin part list (`/partlist`) is a grid of drawing cards, newest part first, loaded in pages on scroll. Each card shows the latest drawing (`DrawingTile`, fetched through `GET /api/internal/part/blob/download`), the number and the description. Clicking a card opens `/part/:id`, which has every drawing.
 - Clicking a list's Request opens Request mode, which clears the part selection and shows every part on the list with its drawings on file. The client edits description, rev, material, finish and quantity; parts left without a quantity are skipped, and Submit sends it as a request (see `docs/quote-requests.md`, Part lists).

@@ -267,9 +267,18 @@ test('replyFor answers the parts page with two part lists and parts that have dr
   const lists = replyFor('GET', '/api/internal/part-lists').body;
   assert.strictEqual(lists.length, 2);
   lists.forEach((l) => assert.ok(l.id && l.name && Array.isArray(l.part_ids)));
-  const parts = replyFor('GET', '/api/internal/part/getparts?number=&description=').body;
+  const { parts, pagination } = replyFor('GET', '/api/internal/part/getparts?number=&description=').body;
+  assert.deepStrictEqual(pagination, { total: 3, limit: 40, offset: 0, hasMore: false });
   assert.ok(parts.length >= 3);
   parts.forEach((p) => assert.ok(p.id && p.number && p.description));
+});
+
+test('replyFor splits the parts page by list membership', () => {
+  const idsFor = (query) => replyFor('GET', `/api/internal/part/getparts?${query}`).body.parts.map((p) => p.id);
+  assert.deepStrictEqual(idsFor('inList=1'), [9000, 9001]);
+  assert.deepStrictEqual(idsFor('notInList=1'), [9002]);
+  assert.deepStrictEqual(idsFor('inList=99'), []);
+  assert.strictEqual(replyFor('GET', '/api/internal/part/getparts?inList=2').body.pagination.total, 1);
 });
 
 const { SUITES } = require('../../tools/overview-proof/adminFixes');

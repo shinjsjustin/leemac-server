@@ -598,8 +598,11 @@ Route mounting (server.js):
          Reads: part
 
   GET    /api/internal/part/getparts
-         Get all parts with optional number and description filters.
-         Reads: part
+         Get one page of parts, newest first. Optional: number, description, limit (default 40,
+         max 100), offset (default 0), beforeId (only ids below it), inList and notInList (admin
+         part list id). Replies { parts, pagination { total, limit, offset, hasMore } }; 400 for a
+         bad integer param.
+         Reads: part, admin_part_list_item, uploaded_files
 
   GET    /api/internal/part/getpartsbycompany
          Get all distinct parts used by a company (via its jobs), with most recent job pricing.

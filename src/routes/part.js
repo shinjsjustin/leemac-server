@@ -4,6 +4,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/requireRole');
 const multer = require('multer');
 const { searchParts } = require('../lib/partSearch');
+const { listParts } = require('../lib/adminParts');
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -139,67 +140,12 @@ router.post('/uploadblob', upload.array('files'), async(req, res)=>{
 });
 
 // GET domain.com/api/internal/part/getparts
-// Get all parts with optional number and description filters. Reads: part table.
+// One page of parts, newest first, with number, description and part list filters.
+// Reads: part, admin_part_list_item, uploaded_files tables.
 router.get('/getparts', async (req, res) => {
-    const { number, description } = req.query;
-
-    let query = `
-        SELECT id, number, description
-        FROM part
-    `;
-
-    let conditions = [];
-    let queryParams = [];
-
-    if (number) {
-        conditions.push(`number LIKE ?`);
-        queryParams.push(`%${number}%`);
-    }
-
-    if (description) {
-        conditions.push(`description LIKE ?`);
-        queryParams.push(`%${description}%`);
-    }
-
-    if (conditions.length > 0) {
-        query += ` WHERE ${conditions.join(' AND ')}`;
-    }
-
     try {
-        const [rows] = await db.execute(query, queryParams);
-        if (rows.length === 0) {
-            return res.status(200).json([]);
-        }
-
-        // Metadata only (never content); rows arrive newest first, so the first per part is the latest.
-        const [files] = await db.execute(
-            `SELECT id, filename, mimetype, part_id
-             FROM uploaded_files
-             WHERE part_id IN (${rows.map(() => '?').join(', ')})
-               AND job_id IS NULL AND note_id IS NULL
-               AND (mimetype = 'application/pdf' OR LOWER(filename) LIKE '%.pdf')
-             ORDER BY uploaded_at DESC, id DESC`,
-            rows.map((row) => row.id)
-        );
-
-        const drawingsByPart = new Map();
-        for (const file of files) {
-            const list = drawingsByPart.get(file.part_id) || [];
-            list.push(file);
-            drawingsByPart.set(file.part_id, list);
-        }
-
-        res.status(200).json(rows.map((row) => {
-            const drawings = drawingsByPart.get(row.id) || [];
-            const latest = drawings[0];
-            return {
-                ...row,
-                drawing_count: drawings.length,
-                latest_drawing: latest
-                    ? { id: latest.id, filename: latest.filename, mimetype: latest.mimetype }
-                    : null,
-            };
-        }));
+        const reply = await listParts(db, req.query);
+        res.status(reply.error ? 400 : 200).json(reply);
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Internal server error' });
