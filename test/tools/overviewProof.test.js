@@ -715,3 +715,7 @@ test('company fixture adds WD Media, Inc with the migration 030 bill-to values o
     'c/o Accounts Payable - Shared Service Center', '109 Technology Avenue, Laguna Technopark', 'Binan, Laguna 4024', 'Philippines', 'AP.US@wdc.com',
   ]);
 });
+
+test('replyFor answers the quality requests call with an empty list', () => {
+  assert.deepStrictEqual(replyFor('GET', '/api/internal/qc/requests'), { status: 200, body: [] });
+});

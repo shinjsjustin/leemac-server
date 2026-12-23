@@ -444,13 +444,6 @@
   background: var(--portal-surface);
 }
 
-/* PartPdfPreview.css styles its toggle; this keeps the quiet look winning. */
-.portal-shell .part-preview .portal-button--quiet {
-  border: 1px solid var(--portal-border);
-  background: var(--portal-surface);
-  color: var(--portal-accent);
-}
-
 .portal-shell .portal-search-row {
   display: flex;
   flex-wrap: nowrap;

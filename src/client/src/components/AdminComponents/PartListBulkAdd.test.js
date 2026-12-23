@@ -1,15 +1,14 @@
-import React, { act } from 'react';
+import React, { act, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { render } from '../../testUtils/render';
 import PartList from './PartList';
 import { apiFetch } from '../../api/apiFetch';
 import { listLists, addPartsToList, getSharing } from '../../api/adminPartListsApi';
 
-const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
-  useNavigate: () => mockNavigate,
+  useNavigate: () => jest.fn(),
 }));
-jest.mock('../PartPdfPreview', () => () => null);
 jest.mock('../AdminLayout/AdminLayout', () => ({ children }) => <>{children}</>);
 jest.mock('../../api/apiFetch', () => ({ apiFetch: jest.fn() }));
 jest.mock('../../api/adminPartListsApi', () => ({ listLists: jest.fn(), addPartsToList: jest.fn(), getSharing: jest.fn() }));
@@ -26,22 +25,42 @@ const LISTS = [
   { id: 11, name: 'Gears', part_ids: [] },
 ];
 
+// Serves every part in one page, split by the membership the server would see.
+const serve = async (path) => {
+  const params = new URLSearchParams(path.split('?')[1]);
+  const members = (name) => LISTS.find((list) => list.id === Number(params.get(name))).part_ids;
+  const parts = PARTS
+    .filter((part) => !params.has('inList') || members('inList').includes(part.id))
+    .filter((part) => !params.has('notInList') || !members('notInList').includes(part.id));
+  return { ok: true, status: 200, json: async () => ({ parts, pagination: { hasMore: false } }) };
+};
+class FakeObserver {
+  observe() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
   sessionStorage.clear();
-  mockNavigate.mockReset();
-  apiFetch.mockResolvedValue({
-    ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => PARTS,
-  });
+  window.IntersectionObserver = FakeObserver;
+  apiFetch.mockImplementation(serve);
   listLists.mockReset().mockResolvedValue({ ok: true, data: LISTS });
   getSharing.mockReset().mockResolvedValue({ ok: true, data: { enabled: false, token: null, members: [], parts: [] } });
   addPartsToList.mockReset();
 });
 
+let visited;
+function Visits() {
+  const location = useLocation();
+  useEffect(() => { visited.push(location.pathname); }, [location]);
+  return null;
+}
+
 const mount = async () => {
   let view;
-  await act(async () => { view = render(<PartList />); });
+  visited = [];
+  await act(async () => { view = render(<><PartList /><Visits /></>); });
   await act(async () => {
-    [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('table')).click();
+    [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('.part-card')).click();
   });
   return view;
 };
@@ -52,19 +71,15 @@ const pick = (view, name) => click(
 const box = (view, number) => view.container.querySelector(`input[aria-label="Add ${number}"]`);
 const confirmButton = (view) => view.container.querySelector('.part-lists-confirm button');
 const numbers = (view) =>
-  [...view.container.querySelectorAll('tbody tr.table-row')]
-    .map((r) => [...r.querySelectorAll('td')].find((td) => td.textContent).textContent);
+  [...view.container.querySelectorAll('.part-card:not(.part-card--skeleton) .part-card-number')].map((el) => el.textContent);
+const boxes = (view) => view.container.querySelectorAll('.part-card input[type="checkbox"]');
 
-test('only Other parts rows get a checkbox in a new first column when a list is picked', async () => {
+test('only Other parts cards get a checkbox when a list is picked', async () => {
   const view = await mount();
-  expect(view.container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
-  expect(view.container.querySelectorAll('thead th')).toHaveLength(4);
+  expect(boxes(view)).toHaveLength(0);
   await pick(view, 'Brackets');
-  expect(view.container.querySelectorAll('thead th')).toHaveLength(6);
   expect(box(view, 'A1')).toBeNull();
-  expect(box(view, 'B2').closest('td').classList.contains('part-lists-pick')).toBe(true);
-  expect(box(view, 'B2').closest('td').cellIndex).toBe(0);
-  expect(view.container.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(2);
+  expect([...boxes(view)].map((b) => b.getAttribute('aria-label'))).toEqual(['Add C3', 'Add B2']);
   view.unmount();
 });
 
@@ -73,11 +88,10 @@ test('ticking a checkbox never navigates, and the confirm button counts ticks', 
   await pick(view, 'Brackets');
   expect(view.container.querySelector('.part-lists-confirm')).toBeNull();
   await click(box(view, 'B2'));
-  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(visited).toEqual(['/']);
   expect(confirmButton(view).textContent).toBe('Add 1 parts to Brackets');
-  await click(box(view, 'C3').closest('td'));
   await click(box(view, 'C3'));
-  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(visited).toEqual(['/']);
   expect(confirmButton(view).textContent).toBe('Add 2 parts to Brackets');
   await click(box(view, 'B2'));
   expect(confirmButton(view).textContent).toBe('Add 1 parts to Brackets');
@@ -100,8 +114,8 @@ test('clicking add sends the ticked ids once, disables while pending, then moves
   await click(confirmButton(view));
   expect(addPartsToList).toHaveBeenCalledTimes(1);
   await act(async () => { resolve({ ok: true, data: { id: 10, name: 'Brackets', part_ids: [1, 2, 3] } }); });
-  expect(numbers(view)).toEqual(['A1', 'B2', 'C3']);
-  expect(view.container.querySelectorAll('tr.part-lists-other')).toHaveLength(0);
+  expect(numbers(view)).toEqual(['C3', 'B2', 'A1']);
+  expect(boxes(view)).toHaveLength(0);
   expect(view.container.querySelector('.part-lists-confirm')).toBeNull();
   expect(view.container.querySelector('.part-lists-rail').textContent).toContain('Brackets3 parts');
   view.unmount();
@@ -137,11 +151,40 @@ test.each([
   view.unmount();
 });
 
-test('All parts has no checkbox column', async () => {
+test('All parts has no checkboxes', async () => {
   const view = await mount();
   await pick(view, 'Brackets');
   await pick(view, 'All parts');
-  expect(view.container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
-  expect(view.container.querySelectorAll('thead th')).toHaveLength(4);
+  expect(boxes(view)).toHaveLength(0);
+  view.unmount();
+});
+
+test('ticks survive loading more pages, and an added part moves into the list', async () => {
+  let reachBottom;
+  window.IntersectionObserver = class {
+    constructor(callback) { reachBottom = () => act(async () => { callback([{ isIntersecting: true }]); }); }
+    observe() {}
+    disconnect() {}
+  };
+  // The Other parts section arrives one part per page.
+  apiFetch.mockImplementation(async (path) => {
+    const params = new URLSearchParams(path.split('?')[1]);
+    if (!params.has('notInList')) return serve(path);
+    const before = Number(params.get('beforeId')) || Infinity;
+    const rest = [PARTS[2], PARTS[1]].filter((part) => part.id < before);
+    return { ok: true, status: 200, json: async () => ({ parts: rest.slice(0, 1), pagination: { hasMore: rest.length > 1 } }) };
+  });
+  addPartsToList.mockResolvedValue({ ok: true, data: { id: 10, name: 'Brackets', part_ids: [1, 3] } });
+  const view = await mount();
+  await pick(view, 'Brackets');
+  expect(numbers(view)).toEqual(['A1', 'C3']);
+  await click(box(view, 'C3'));
+  await reachBottom();
+  expect(numbers(view)).toEqual(['A1', 'C3', 'B2']);
+  expect(box(view, 'C3').checked).toBe(true);
+  await click(confirmButton(view));
+  expect(addPartsToList).toHaveBeenCalledWith(10, [3]);
+  expect(numbers(view)).toEqual(['C3', 'A1', 'B2']);
+  expect(box(view, 'C3')).toBeNull();
   view.unmount();
 });

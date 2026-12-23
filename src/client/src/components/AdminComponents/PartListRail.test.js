@@ -8,7 +8,6 @@ jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useNavigate: () => jest.fn(),
 }));
-jest.mock('../PartPdfPreview', () => () => null);
 jest.mock('../AdminLayout/AdminLayout', () => ({ children }) => <>{children}</>);
 jest.mock('../../api/apiFetch', () => ({ apiFetch: jest.fn() }));
 jest.mock('../../api/adminPartListsApi', () => ({ listLists: jest.fn(), createList: jest.fn(), getSharing: jest.fn() }));
@@ -25,14 +24,24 @@ const LISTS = [
   { id: 11, name: 'Empty', part_ids: [] },
 ];
 
+// Serves every part in one page, split by the membership the server would see.
+const serve = async (path) => {
+  const params = new URLSearchParams(path.split('?')[1]);
+  const members = (name) => LISTS.find((list) => list.id === Number(params.get(name))).part_ids;
+  const parts = PARTS
+    .filter((part) => !params.has('inList') || members('inList').includes(part.id))
+    .filter((part) => !params.has('notInList') || !members('notInList').includes(part.id));
+  return { ok: true, status: 200, json: async () => ({ parts, pagination: { hasMore: false } }) };
+};
+class FakeObserver {
+  observe() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
   sessionStorage.clear();
-  apiFetch.mockResolvedValue({
-    ok: true,
-    status: 200,
-    headers: { get: () => 'application/json' },
-    json: async () => PARTS,
-  });
+  window.IntersectionObserver = FakeObserver;
+  apiFetch.mockImplementation(serve);
   listLists.mockReset().mockResolvedValue({ ok: true, data: LISTS });
   getSharing.mockReset().mockResolvedValue({ ok: true, data: { enabled: false, token: null, members: [], parts: [] } });
   createList.mockReset();
@@ -42,12 +51,12 @@ const mount = async () => {
   let view;
   await act(async () => { view = render(<PartList />); });
   await act(async () => {
-    [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('table')).click();
+    [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('.part-card')).click();
   });
   return view;
 };
 const rowNumbers = (view) =>
-  [...view.container.querySelectorAll('tbody tr.table-row')].map((r) => [...r.querySelectorAll('td')].find((td) => td.textContent).textContent);
+  [...view.container.querySelectorAll('.part-card:not(.part-card--skeleton) .part-card-number')].map((el) => el.textContent);
 const railButton = (view, text) =>
   [...view.container.querySelectorAll('.portal-overview-rail button')]
     .find((b) => b.textContent.includes(text));
@@ -64,17 +73,17 @@ test('shows the rail with All parts, each list with its count, and + New list', 
   expect(text).toContain('Brackets2 parts');
   expect(text).toContain('Empty0 parts');
   expect(text).toContain('+ New list');
-  expect(rowNumbers(view)).toEqual(['A1', 'B2', 'C3']);
+  expect(rowNumbers(view)).toEqual(['C3', 'B2', 'A1']);
   view.unmount();
 });
 
 test('picking a list puts its parts first, then Other parts, and All parts restores them', async () => {
   const view = await mount();
   await click(railButton(view, 'Brackets'));
-  expect(rowNumbers(view)).toEqual(['A1', 'C3', 'B2']);
-  expect(view.container.querySelector('tr.part-lists-divider').textContent).toBe('Other parts');
+  expect(rowNumbers(view)).toEqual(['C3', 'A1', 'B2']);
+  expect(view.container.querySelector('.part-lists-divider').textContent).toBe('Other parts');
   await click(railButton(view, 'All parts'));
-  expect(rowNumbers(view)).toEqual(['A1', 'B2', 'C3']);
+  expect(rowNumbers(view)).toEqual(['C3', 'B2', 'A1']);
   view.unmount();
 });
 
@@ -107,11 +116,11 @@ test('a failed create shows the server message and keeps the name box open', asy
 test.each([
   ['a failed load', { ok: false, error: { kind: 'error', message: 'x' } }],
   ['a non-array body', { ok: true, data: { lists: [] } }],
-])('%s shows no lists and the table still works', async (_n, result) => {
+])('%s shows no lists and the cards still work', async (_n, result) => {
   listLists.mockResolvedValue(result);
   const view = await mount();
   expect(view.container.querySelectorAll('.portal-overview-list').length).toBe(1);
-  expect(rowNumbers(view)).toEqual(['A1', 'B2', 'C3']);
+  expect(rowNumbers(view)).toEqual(['C3', 'B2', 'A1']);
   view.unmount();
 });
 
@@ -132,7 +141,7 @@ describe('slide-over panel', () => {
     return view;
   };
   const openButton = (view) =>
-    [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('table') && !b.closest('.part-lists-rail'));
+    [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('.part-card') && !b.closest('.part-lists-rail'));
   const textButton = (view, text) => [...view.container.querySelectorAll('button')].find((b) => b.textContent === text);
 
   afterEach(() => { delete window.matchMedia; });
@@ -156,11 +165,11 @@ describe('slide-over panel', () => {
     await click(openButton(view));
     await click(railButton(view, 'Brackets'));
     expect(view.container.querySelector('.part-lists-rail')).toBeTruthy();
-    expect(rowNumbers(view)).toEqual(['A1', 'C3', 'B2']);
+    expect(rowNumbers(view)).toEqual(['C3', 'A1', 'B2']);
     await click(textButton(view, 'Close'));
     expect(view.container.querySelector('.part-lists-rail')).toBeNull();
     expect(openButton(view)).toBeTruthy();
-    expect(rowNumbers(view)).toEqual(['A1', 'C3', 'B2']);
+    expect(rowNumbers(view)).toEqual(['C3', 'A1', 'B2']);
   });
 
   test('a create error shows in the main column while the panel is closed', async () => {

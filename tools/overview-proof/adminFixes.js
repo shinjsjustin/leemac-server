@@ -1,10 +1,11 @@
 const { countOutside } = require('./checks');
 const PAGE_HEIGHT_PX = 800;
 const WIDTH_PX = 1000;
+const PART_CARD = '.part-card:not(.part-card--skeleton)';
 const PAGES = [
   { route: '/job/100', selector: '.jp-part', label: 'job page' },
   { route: '/part/9000', selector: 'input', label: 'part page' },
-  { route: '/partlist', selector: '.table-row', label: 'parts page' },
+  { route: '/partlist', selector: PART_CARD, label: 'parts page' },
 ];
 const LEVELS = [
   { role: 'admin', level: 3, pages: PAGES },
@@ -121,16 +122,16 @@ const LISTS_PICK = 'Brackets';
 
 const clickByText = (page, text, scope) => page.evaluate((label, root) => {
   const scopeEl = root ? document.querySelector(root) : document;
-  const button = [...scopeEl.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(label) && !b.closest('table'));
+  const button = [...scopeEl.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(label) && !b.closest('.part-card'));
   if (button) button.click();
   return Boolean(button);
 }, text, scope || null);
 
-// Panel state, the hovering button, where the table sits, and sideways scroll.
-const measurePanel = (page) => page.evaluate(() => {
+// Panel state, the hovering button, where the cards sit, and sideways scroll.
+const measurePanel = (page) => page.evaluate((cardSel) => {
   const panel = document.querySelector('.part-lists-rail');
   const open = [...document.querySelectorAll('button')].find((b) => b.classList.contains('part-lists-open'));
-  const row = document.querySelector('.requests-table .table-row');
+  const row = document.querySelector(cardSel);
   const root = document.scrollingElement;
   const p = panel && panel.getBoundingClientRect();
   const o = open && open.getBoundingClientRect();
@@ -146,11 +147,12 @@ const measurePanel = (page) => page.evaluate(() => {
     rowTop: row ? row.getBoundingClientRect().top : null,
     sideways: Math.max(root.scrollWidth - root.clientWidth, ...[...document.querySelectorAll('.admin-main')].map((el) => el.scrollWidth - el.clientWidth)),
   };
-});
+}, PART_CARD);
 
-// Opens the first row's Lists menu and reports whether the menu sits fully inside the window.
-const rowMenuBounds = async (page) => {
-  await page.evaluate(() => [...document.querySelectorAll('tbody .part-lists-menu button')][0].click());
+// Opens the first card's Lists menu and reports whether the menu sits fully inside the window.
+const cardMenuBounds = async (page) => {
+  await page.waitForFunction((sel) => document.querySelector(sel), {}, PART_CARD);
+  await page.evaluate((sel) => document.querySelector(`${sel} .part-lists-menu button`).click(), PART_CARD);
   return page.evaluate(() => {
     const menu = document.querySelector('.part-lists-menu-panel');
     const r = menu.getBoundingClientRect();
@@ -269,10 +271,10 @@ const SUITES = {
       check(`${name} keeps the panel open after picking a list`, picked.hasPanel && !picked.hasButton, JSON.stringify(picked));
       check(`${name} has no sideways scroll with a list picked`, picked.sideways <= PAGE_SCROLL_SLACK_PX, `${picked.sideways}px`);
 
-      const bounds = await rowMenuBounds(page);
-      check(`${name} keeps a row's Lists menu fully on screen`, bounds.isInside, JSON.stringify(bounds));
+      const bounds = await cardMenuBounds(page);
+      check(`${name} keeps a card's Lists menu fully on screen`, bounds.isInside, JSON.stringify(bounds));
       const menuOpen = await measurePanel(page);
-      check(`${name} has no sideways scroll with a row menu open`, menuOpen.sideways <= PAGE_SCROLL_SLACK_PX, `${menuOpen.sideways}px`);
+      check(`${name} has no sideways scroll with a card menu open`, menuOpen.sideways <= PAGE_SCROLL_SLACK_PX, `${menuOpen.sideways}px`);
 
       await clickByText(page, 'Close', PANEL);
       const reclosed = await measurePanel(page);

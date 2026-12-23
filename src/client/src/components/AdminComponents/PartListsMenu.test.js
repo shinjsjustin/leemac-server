@@ -10,7 +10,6 @@ jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useNavigate: () => mockNavigate,
 }));
-jest.mock('../PartPdfPreview', () => () => null);
 jest.mock('../AdminLayout/AdminLayout', () => ({ children }) => <>{children}</>);
 jest.mock('../../api/apiFetch', () => ({ apiFetch: jest.fn() }));
 jest.mock('../../api/adminPartListsApi');
@@ -94,41 +93,50 @@ describe('PartListsMenu', () => {
 
 describe('PartList lists integration', () => {
   const mountPage = async () => {
-    apiFetch.mockResolvedValue({
-      ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => PARTS,
+    window.IntersectionObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    // Every part in one page, split by the membership the server would see.
+    apiFetch.mockImplementation(async (path) => {
+      const params = new URLSearchParams(path.split('?')[1]);
+      const isMember = (name, part) => LISTS.find((list) => list.id === Number(params.get(name))).part_ids.includes(part.id);
+      const parts = PARTS
+        .filter((part) => !params.has('inList') || isMember('inList', part))
+        .filter((part) => !params.has('notInList') || !isMember('notInList', part));
+      return { ok: true, status: 200, json: async () => ({ parts, pagination: { hasMore: false } }) };
     });
     api.listLists.mockResolvedValue({ ok: true, data: LISTS });
     await act(async () => { view = render(<PartList />); });
     await act(async () => {
-      [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('table')).click();
+      [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Lists' && !b.closest('.part-card')).click();
     });
     return view.container;
   };
   const railButton = (c, name) =>
     [...c.querySelectorAll('.part-lists-rail button')].find((b) => b.textContent.startsWith(name));
 
-  it('has a Lists header and a Lists button per row, opening without navigating', async () => {
+  const cards = (c) => [...c.querySelectorAll('.part-card')];
+  const labels = (c) => [...c.querySelectorAll('.part-card-number, .part-lists-empty, .part-lists-divider')]
+    .map((el) => el.textContent);
+
+  it('has a Lists button on each card, opening without navigating', async () => {
     const c = await mountPage();
-    const heads = [...c.querySelectorAll('th')].map((t) => t.textContent);
-    expect(heads[heads.length - 1]).toBe('Lists');
-    const rowButtons = c.querySelectorAll('tbody tr:first-child button');
-    click(rowButtons[rowButtons.length - 1]);
-    expect(c.querySelectorAll('tbody tr:first-child input[type="checkbox"]')).toHaveLength(2);
+    const cardButtons = cards(c)[0].querySelectorAll('button');
+    click(cardButtons[cardButtons.length - 1]);
+    expect(cards(c)[0].querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('replaces the changed list so the filter reflects it', async () => {
     api.addPartsToList.mockResolvedValue({ ok: true, data: { id: 2, name: 'Gears', part_ids: [8] } });
     const c = await mountPage();
-    click(c.querySelectorAll('tbody tr:nth-child(2) button')[0]);
-    click(c.querySelectorAll('tbody tr:nth-child(2) input[type="checkbox"]')[1]);
+    click(cards(c)[0].querySelector('button'));
+    click(cards(c)[0].querySelectorAll('input[type="checkbox"]')[1]);
     await flush();
     click(railButton(c, 'Gears'));
-    expect([...c.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual([
-      expect.stringContaining('B2'),
-      'Other parts',
-      expect.stringContaining('A1'),
-    ]);
+    await flush();
+    expect(labels(c)).toEqual(['B2', 'Other parts', 'A1']);
   });
 
   it('shows no manage bar until a list is picked, then renames through renameList', async () => {
@@ -159,16 +167,15 @@ describe('PartList lists integration', () => {
     api.deleteList.mockResolvedValue({ ok: true, data: {} });
     const c = await mountPage();
     click(railButton(c, 'Gears'));
-    expect([...c.querySelectorAll('tbody tr')].map((r) => r.className)).toEqual([
-      'part-lists-empty', 'part-lists-divider', 'table-row part-lists-other', 'table-row part-lists-other',
-    ]);
+    await flush();
+    expect(labels(c)).toEqual(['No parts in this list yet', 'Other parts', 'B2', 'A1']);
     click(buttonByText(c, 'Delete'));
     expect(api.deleteList).not.toHaveBeenCalled();
     api.listLists.mockResolvedValue({ ok: true, data: [LISTS[0]] });
     click(buttonByText(c, 'Confirm'));
     await flush();
     expect(api.deleteList).toHaveBeenCalledWith(2);
-    expect(c.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(labels(c)).toEqual(['B2', 'A1']);
     expect(buttonByText(c, 'Rename')).toBeUndefined();
   });
 
