@@ -4,24 +4,22 @@ import { useNavigate } from 'react-router-dom';
 import { jwtDecode } from 'jwt-decode';
 import { apiFetch } from '../../api/apiFetch';
 import ReportDownload from '../FinancesPage/ReportDownload';
+import useSavedState from '../../hooks/useSavedState';
 import { jobsQuery, ledgerFilter } from './jobListQuery';
 
 const LEDGER_ACCESS_LEVEL = 3;
+const SEARCH_DEFAULTS = { attentionSearch: '', periodId: '', from: '', to: '', sortBy: 'created_at', order: 'desc' };
 
 const JobList = () => {
     const [jobs, setJobs] = useState([]);
     const [starredJobIds, setStarredJobIds] = useState(new Set());
-    const [sortBy, setSortBy] = useState('created_at');
-    const [order, setOrder] = useState('desc');
+    const [search, updateSearch] = useSavedState('adminJobListSearch', SEARCH_DEFAULTS);
+    const { attentionSearch, periodId, from, to, sortBy, order } = search;
     const [loading, setLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     const [offset, setOffset] = useState(0);
-    const [attentionSearch, setAttentionSearch] = useState('');
-    const [attentionInput, setAttentionInput] = useState('');
+    const [attentionInput, setAttentionInput] = useState(attentionSearch);
     const [periods, setPeriods] = useState([]);
-    const [periodId, setPeriodId] = useState('');
-    const [from, setFrom] = useState('');
-    const [to, setTo] = useState('');
     const token = localStorage.getItem('token');
     const accessLevel = (token && jwtDecode(token).access) || 0;
     const ledger = accessLevel >= LEDGER_ACCESS_LEVEL ? ledgerFilter({ periodId, from, to, periods }) : null;
@@ -29,12 +27,15 @@ const JobList = () => {
     const navigate = useNavigate();
     const observerRef = useRef();
     const lastJobElementRef = useRef();
+    const latestRequestRef = useRef(0);
 
     const LIMIT = 35;
 
     const fetchJobs = useCallback(async (reset = false) => {
-        if (loading) return;
-        
+        // A reset must run even mid-load, or the old filter's reply would stay on screen.
+        if (loading && !reset) return;
+        const request = ++latestRequestRef.current;
+
         setLoading(true);
         const currentOffset = reset ? 0 : offset;
 
@@ -43,6 +44,7 @@ const JobList = () => {
                 jobsQuery({ sortBy, order, limit: LIMIT, offset: currentOffset, attention: attentionSearch, filter })
             );
             const data = await response.json();
+            if (request !== latestRequestRef.current) return;
             if (response.status === 200) {
                 if (reset) {
                     setJobs(data.jobs);
@@ -56,9 +58,9 @@ const JobList = () => {
                 console.error(data);
             }
         } catch (e) {
-            console.error(e);
+            if (request === latestRequestRef.current) console.error(e);
         } finally {
-            setLoading(false);
+            if (request === latestRequestRef.current) setLoading(false);
         }
     }, [sortBy, order, offset, loading, attentionSearch, periodId, from, to]);
 
@@ -114,8 +116,7 @@ const JobList = () => {
     }, [hasMore, loading, fetchJobs]);
 
     const handleSort = (column) => {
-        setSortBy(column);
-        setOrder(order === 'asc' ? 'desc' : 'asc');
+        updateSearch({ sortBy: column, order: order === 'asc' ? 'desc' : 'asc' });
     };
 
     const handleRowClick = (id) => {
@@ -180,18 +181,18 @@ const JobList = () => {
                         placeholder='Search attention...'
                         value={attentionInput}
                         onChange={e => setAttentionInput(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') setAttentionSearch(attentionInput); }}
+                        onKeyDown={e => { if (e.key === 'Enter') updateSearch({ attentionSearch: attentionInput }); }}
                         style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #ccc', borderRadius: '4px', minWidth: '200px' }}
                     />
                     <button
-                        onClick={() => setAttentionSearch(attentionInput)}
+                        onClick={() => updateSearch({ attentionSearch: attentionInput })}
                         className='search-button'
                     >
                         Search
                     </button>
                     {attentionSearch && (
                         <button
-                            onClick={() => { setAttentionSearch(''); setAttentionInput(''); }}
+                            onClick={() => { updateSearch({ attentionSearch: '' }); setAttentionInput(''); }}
                             style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer', backgroundColor: '#fff' }}
                         >
                             Clear
@@ -200,13 +201,13 @@ const JobList = () => {
                 </div>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
                     {periods.length > 0 && (
-                        <select aria-label='Period' value={periodId} onChange={e => setPeriodId(e.target.value)}>
+                        <select aria-label='Period' value={periodId} onChange={e => updateSearch({ periodId: e.target.value })}>
                             <option value=''>All periods</option>
                             {periods.map(p => <option key={p.id} value={p.id}>{p.lable}</option>)}
                         </select>
                     )}
-                    <input type='date' aria-label='From' value={from} onChange={e => setFrom(e.target.value)} />
-                    <input type='date' aria-label='To' value={to} onChange={e => setTo(e.target.value)} />
+                    <input type='date' aria-label='From' value={from} onChange={e => updateSearch({ from: e.target.value })} />
+                    <input type='date' aria-label='To' value={to} onChange={e => updateSearch({ to: e.target.value })} />
                     {ledger && <ReportDownload report='ledger' filter={ledger.filter} label={ledger.label} />}
                 </div>
                 <table className='requests-table'>
