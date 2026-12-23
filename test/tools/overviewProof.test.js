@@ -719,3 +719,29 @@ test('company fixture adds WD Media, Inc with the migration 030 bill-to values o
 test('replyFor answers the quality requests call with an empty list', () => {
   assert.deepStrictEqual(replyFor('GET', '/api/internal/qc/requests'), { status: 200, body: [] });
 });
+
+test('part-cards-shots is a registered suite that all leaves out', () => {
+  const { SUITES } = require('../../tools/overview-proof/partCardsShots');
+  assert.strictEqual(typeof SUITES['part-cards-shots'], 'function');
+  assert.ok(!ALL_SUITE_NAMES.includes('part-cards-shots'));
+  const run = require('node:child_process').spawnSync(process.execPath, [require.resolve('../../tools/overview-proof/run.js'), 'nope'], { encoding: 'utf8' });
+  assert.match(run.stderr, /part-cards-shots/);
+});
+
+test('part card fixtures page ten parts newest first and filter them, only once asked', () => {
+  const { includePartCards } = require('../../tools/overview-proof/fixtures');
+  const page = (query) => replyFor('GET', `/api/internal/part/getparts?${query}`).body;
+  const ids = (query) => page(query).parts.map((p) => p.id);
+  assert.strictEqual(page('limit=40').parts.length, 3);
+  includePartCards();
+  assert.deepStrictEqual(ids('limit=40'), [9009, 9008, 9007, 9006, 9005, 9004, 9003, 9002]);
+  assert.strictEqual(page('limit=40').pagination.hasMore, true);
+  assert.deepStrictEqual(ids('beforeId=9002'), [9001, 9000]);
+  assert.strictEqual(page('beforeId=9002').pagination.hasMore, false);
+  assert.deepStrictEqual(ids('number=plate'), [9004, 9003, 9002]);
+  assert.deepStrictEqual(ids('description=cover&number=PLATE'), [9003]);
+  assert.deepStrictEqual(ids('inList=1'), [9001, 9000]);
+  assert.strictEqual(page('notInList=1').pagination.hasMore, false);
+  assert.strictEqual(page('limit=40').parts[1].latest_drawing, null);
+  assert.strictEqual(page('limit=40').parts[0].latest_drawing.id, 7009);
+});

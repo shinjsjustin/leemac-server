@@ -52,3 +52,11 @@
 @media (max-width:600px){
 .admin-shell .part-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 }
+/* The rail, list bar and share panel sit on white but would inherit the admin shell's light text. */
+.admin-shell .part-lists-rail,.admin-shell .part-lists-bar,.admin-shell .part-lists-share{color:var(--ink)}
+@media (max-width:600px){
+.part-lists-layout{flex-direction:column;align-items:stretch}
+.part-lists-rail{width:auto;background:#fff;border-radius:8px}
+/* Above the fixed tab bar. */
+.admin-shell .part-lists-confirm{bottom:64px}
+}

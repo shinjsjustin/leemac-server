@@ -55,12 +55,13 @@ const LONG_SUBJECT = 'Re: Revised drawings and updated purchase order for the ma
 const A_FEW_FILES = [];
 
 // A one-page PDF whose xref offsets are computed so any reader accepts it.
-function tinyPdf() {
+function tinyPdf(drawing = '') {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]${drawing && ' /Contents 4 0 R'} >>`,
   ];
+  if (drawing) objects.push(`<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`);
   let out = '%PDF-1.4\n';
   const offsets = objects.map((body, i) => {
     const at = out.length;
@@ -117,19 +118,47 @@ const partLists = () => [
   { id: 2, name: 'Spares', part_ids: [9002], owner: 'proof' },
 ];
 
+// IDEA-0068 card shots: ten parts in pages of eight, off until asked so other suites keep their three.
+const PART_CARD_PAGE = 8;
+const BRACKET = 'Mounting bracket, machined from bar stock';
+const PART_CARDS = [
+  { id: 9009 }, { id: 9008, hasNoDrawing: true }, { id: 9007 }, { id: 9006 },
+  { id: 9005, number: `HSX-BRACKET-9005-${LONG_UNBROKEN}`, description: `${LONG_SUBJECT} ${LONG_UNBROKEN}` },
+  { id: 9004, number: 'HSX-PLATE-9004', description: 'Base plate' },
+  { id: 9003, number: 'HSX-PLATE-9003', description: 'Cover plate' },
+  { id: 9002, number: 'HSX-PLATE-9002', description: 'Adapter plate' },
+  { id: 9001 }, { id: 9000 },
+].map(({ id, number = `HSX-BRACKET-${id}`, description = BRACKET, hasNoDrawing }) => ({
+  id,
+  number,
+  description,
+  latest_drawing: hasNoDrawing ? null : { id: id - 2000, filename: `${id}.pdf`, mimetype: 'application/pdf' },
+  drawing_count: hasNoDrawing ? 0 : 1,
+}));
+// A framed plate with two diagonals, so a rendered tile is visibly a drawing.
+const cardDrawing = () => tinyPdf('3 w 20 40 160 120 re S 20 40 m 180 160 l S 20 160 m 180 40 l S');
+
+let hasPartCards = false;
+const includePartCards = () => { hasPartCards = true; };
+const contains = (text, typed) => !typed || text.toLowerCase().includes(typed.toLowerCase());
+
 const PARTS_PAGE_LIMIT = 40;
 const partRows = (params) => {
   const listMembers = (name) => partLists().find((list) => list.id === Number(params.get(name)))?.part_ids ?? [];
-  const parts = [0, 1, 2].map((i) => ({
+  const all = hasPartCards ? PART_CARDS : [0, 1, 2].map((i) => ({
     id: FIRST_FIXTURE_PART_ID + i,
     number: `HSX-BRACKET-${9000 + i}`,
     description: 'Mounting bracket, machined from bar stock',
     latest_drawing: null,
     drawing_count: 0,
-  }))
+  }));
+  const matches = all
     .filter((part) => !params.has('inList') || listMembers('inList').includes(part.id))
-    .filter((part) => !params.has('notInList') || !listMembers('notInList').includes(part.id));
-  return { parts, pagination: { total: parts.length, limit: PARTS_PAGE_LIMIT, offset: 0, hasMore: false } };
+    .filter((part) => !params.has('notInList') || !listMembers('notInList').includes(part.id))
+    .filter((part) => !hasPartCards || (contains(part.number, params.get('number')) && contains(part.description, params.get('description'))));
+  const older = matches.filter((part) => !params.has('beforeId') || part.id < Number(params.get('beforeId')));
+  const parts = hasPartCards ? older.slice(0, PART_CARD_PAGE) : older;
+  return { parts, pagination: { total: matches.length, limit: PARTS_PAGE_LIMIT, offset: 0, hasMore: parts.length < older.length } };
 };
 
 const STAGE = {
@@ -377,4 +406,4 @@ function replyFor(method, url) {
   return route ? { status: 200, body: route(new URLSearchParams(query)) } : clientReply(method, url);
 }
 
-module.exports = { overviewData, replyFor, allowFinances, WD_BILL_TO, includeWdCompany };
+module.exports = { overviewData, replyFor, allowFinances, WD_BILL_TO, includeWdCompany, includePartCards, cardDrawing };
