@@ -1,7 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
-const { insertQuoteJob, QuoteJobError } = require('../../src/lib/quoteJob');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
+const { insertQuoteJob, QuoteJobError, normaliseParts } = require('../../src/lib/quoteJob');
 
 function makeConn() {
     let partId = 10;
@@ -32,4 +33,27 @@ test('insertQuoteJob does not open, commit or roll back a transaction itself', a
 test('insertQuoteJob rejects a body without parts with a 400', async () => {
     const { conn } = await makeConn();
     await assert.rejects(insertQuoteJob(conn, { company_id: 5, parts: [] }), (e) => e instanceof QuoteJobError && e.status === 400);
+});
+
+test('normaliseParts carries join_existing, attaches_files and line_id through unchanged', () => {
+    const [line] = normaliseParts([{ ...part('A'), join_existing: 'true', attaches_files: true, line_id: 31 }]);
+    assert.deepStrictEqual(
+        [line.join_existing, line.attaches_files, line.line_id],
+        ['true', true, 31]
+    );
+});
+
+test('insertQuoteJob refuses a fee line that attaches files to another company part and names its line_id', async () => {
+    const owned = makePartOwnershipDb();
+    owned.sqlite.exec(`
+        INSERT INTO company (id, name) VALUES (2, 'Acme');
+        INSERT INTO job (id, job_number, company_id) VALUES (2, '39', 2);
+        UPDATE job_part SET job_id = 2, details = '*Fee' WHERE id = 11;
+    `);
+    const line = { part_number: 'A-1', quantity: 1, material: 'Fee', attaches_files: true, line_id: 31 };
+    await assert.rejects(insertQuoteJob(owned, { company_id: 5, parts: [line] }), (e) => {
+        assert.strictEqual(e.status, 409);
+        assert.deepStrictEqual(e.body.lines, [{ index: 0, line_id: 31, part_number: 'A-1', part_id: 1, companies: ['Acme'] }]);
+        return true;
+    });
 });

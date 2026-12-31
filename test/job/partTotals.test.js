@@ -2,7 +2,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
 const { start } = require('../helpers/server');
-const { makeShopDb } = require('../helpers/shopSqliteDb');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
 
 const dbPath = require.resolve('../../src/db/db.js');
 let db;
@@ -20,29 +20,8 @@ const { addPartToJob, updateJobPart, removeJobPart } = require('../../src/lib/jo
 const { addDrawingPartToJob } = require('../../src/lib/jobDrawings');
 const { createQuoteJob } = require('../../src/lib/quoteJob');
 
-// The shop db plus what quote jobs need: the counter table and MySQL's INSERT IGNORE.
-function makeDb() {
-    const shop = makeShopDb();
-    shop.sqlite.exec(`
-        CREATE TABLE metadata (metakey TEXT PRIMARY KEY, metavalue TEXT);
-        INSERT INTO metadata VALUES ('current_job_num', '"41"');
-        INSERT INTO job (id, job_number, tax_percent, subtotal, total_cost) VALUES (1, '40', 10, 999, 999);
-        INSERT INTO part (id, number) VALUES (1, 'A-1'), (2, 'A-2'), (3, 'A-3');
-        INSERT INTO job_part (id, job_id, part_id, quantity, price) VALUES (11, 1, 1, 2, 10), (12, 1, 2, 1, 5);
-    `);
-    const translate = (execute) => (sql, params) => execute(sql.replace('INSERT IGNORE', 'INSERT OR IGNORE'), params);
-    return {
-        sqlite: shop.sqlite,
-        execute: translate(shop.execute),
-        async getConnection() {
-            const conn = await shop.getConnection();
-            return { ...conn, execute: translate(conn.execute) };
-        },
-    };
-}
-
 beforeEach(() => {
-    db = makeDb();
+    db = makePartOwnershipDb();
 });
 
 const jobRow = (id = 1) => ({ ...db.sqlite.prepare('SELECT subtotal, tax, total_cost FROM job WHERE id = ?').get(id) });

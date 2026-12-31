@@ -3,6 +3,7 @@ const { MulterError } = require('multer');
 const { isBourneWrite, bourneWriteLimiter } = require('../../../middleware/isBourneWrite');
 const { auditWrites } = require('../../../lib/bourne/auditLog');
 const { createQuoteJob, QuoteJobError } = require('../../../lib/quoteJob');
+const { PartOwnershipError } = require('../../../lib/partOwnership');
 const { jobFileUpload, insertJobFiles } = require('../../../lib/jobFiles');
 const { insertPartFiles } = require('../../../lib/partFiles');
 const { PoError, validatePoFields, updateJobPo } = require('../../../lib/jobPo');
@@ -74,6 +75,7 @@ function createBourneWriteRouter({
             res.status(HTTP_CREATED).json(await createQuoteJob(db, req.body));
         } catch (e) {
             if (e instanceof QuoteJobError) return res.status(e.status).json({ error: e.message });
+            if (e instanceof PartOwnershipError) return res.status(e.status).json(e.body);
             console.error(e);
             res.status(HTTP_SERVER_ERROR).json({ error: 'Failed to create quote job' });
         }

@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const express = require('express');
 const { start } = require('../helpers/server');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
 const { createWriteLimiter } = require('../../src/middleware/isBourneWrite');
 const { createBourneWriteRouter } = require('../../src/routes/bourne/write');
 
@@ -25,7 +26,7 @@ const JOB_EXISTS = { match: /SELECT id FROM job WHERE id/, rows: [{ id: 3 }] };
 const FILE_INSERT = { match: /INSERT INTO uploaded_files/, rows: { insertId: 11 } };
 
 async function call(handlers, path, init = {}, { limiter, key = KEY } = {}) {
-    const db = makeFakeTxDb(handlers);
+    const db = Array.isArray(handlers) ? makeFakeTxDb(handlers) : handlers;
     const app = express();
     app.use(express.json());
     app.use('/w', createBourneWriteRouter({ db, limiter }));
@@ -65,6 +66,59 @@ test('quote returns 500 for an unexpected error', async () => {
     const r = await call([{ match: /SELECT metavalue/, error: new Error('boom') }], '/jobs/quote',
         json({ company_id: 1, parts: [{ part_number: 'A', quantity: 1 }] }));
     assert.strictEqual(r.status, 500);
+});
+
+// A-1 is on an Acme job and B-2 on a Bolt Co job; the quotes below are for company 5.
+function makeOwnedDb() {
+    const owned = makePartOwnershipDb();
+    owned.sqlite.exec(`
+        INSERT INTO company (id, name) VALUES (2, 'Acme'), (3, 'Bolt Co'), (5, 'Cyan');
+        UPDATE part SET number = 'B-2', description = 'Plate' WHERE id = 2;
+        UPDATE part SET description = 'Bracket' WHERE id = 1;
+        UPDATE job_part SET job_id = 2 WHERE id = 11;
+        UPDATE job_part SET job_id = 3 WHERE id = 12;
+        INSERT INTO job (id, job_number, company_id) VALUES (2, '38', 2), (3, '39', 3);
+    `);
+    return owned;
+}
+
+const snapshot = (owned) => ['job', 'part', 'job_part', 'metadata']
+    .map((table) => owned.sqlite.prepare(`SELECT * FROM ${table} ORDER BY 1`).all().map((r) => ({ ...r })));
+
+const CONFLICT_BODY = {
+    error: 'Part A-1 belongs to Acme. Part B-2 belongs to Bolt Co. Use a different number or join anyway.',
+    code: 'part_belongs_to_other_company',
+    lines: [
+        { index: 0, part_number: 'A-1', part_id: 1, companies: ['Acme'] },
+        { index: 2, part_number: 'B-2', part_id: 2, companies: ['Bolt Co'] },
+    ],
+};
+const CONFLICT_QUOTE = {
+    company_id: 5,
+    parts: [{ part_number: 'a-1', quantity: 2 }, { part_number: 'N-1', quantity: 1 }, { part_number: 'B-2', quantity: 1 }],
+};
+const makeAuditedOwnedDb = () => {
+    const owned = makeOwnedDb();
+    owned.sqlite.exec(`CREATE TABLE bourne_write_log (
+        actor TEXT, method TEXT, path TEXT, status INTEGER, accepted INTEGER, ip TEXT, request_summary TEXT
+    )`);
+    return owned;
+};
+
+test('quote answers 409 naming both conflicting lines and changes nothing', async () => {
+    const owned = makeAuditedOwnedDb();
+    const before = snapshot(owned);
+    const r = await call(owned, '/jobs/quote', json(CONFLICT_QUOTE));
+    assert.strictEqual(r.status, 409);
+    assert.deepStrictEqual(r.json, CONFLICT_BODY);
+    assert.deepStrictEqual(snapshot(owned), before);
+});
+
+test('quote answers 201 when both conflicting lines are flagged', async () => {
+    const parts = CONFLICT_QUOTE.parts.map((line) => ({ ...line, join_existing: true }));
+    const r = await call(makeAuditedOwnedDb(), '/jobs/quote', json({ company_id: 5, parts }));
+    assert.strictEqual(r.status, 201);
+    assert.deepStrictEqual(r.json, { id: 4, job_number: '42', job_part_ids: [13, 14, 15] });
 });
 
 test('files returns 201 with ids for an allowed file', async () => {

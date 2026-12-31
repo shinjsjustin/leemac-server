@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../../db/db');
 const { createQuoteJob, QuoteJobError } = require('../../lib/quoteJob');
+const { PartOwnershipError } = require('../../lib/partOwnership');
 const { NO_BID_CLEAR, updateJobPo } = require('../../lib/jobPo');
 const { withTaxTotals } = require('../../lib/jobTotals');
 const { moveJobCompany } = require('../../lib/jobMove');
@@ -42,6 +43,7 @@ router.post('/createquotejob', async (req, res) => {
         if (e instanceof QuoteJobError) {
             return res.status(e.status).json({ error: e.message });
         }
+        if (e instanceof PartOwnershipError) return res.status(e.status).json(e.body);
         console.error(e);
         res.status(500).json({ error: 'Server error when creating quote job' });
     }

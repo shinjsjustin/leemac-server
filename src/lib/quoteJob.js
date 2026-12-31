@@ -1,5 +1,6 @@
 const { normalizePrice } = require('./price');
 const { recalcJobTotals } = require('./jobTotals');
+const { claimParts } = require('./partOwnership');
 
 const DEFAULT_PRICE = 1;
 const BAD_REQUEST = 400;
@@ -52,6 +53,9 @@ function normaliseParts(parts) {
             finish: finish || null,
             stockSize: text(part.stock_size) || null,
             details,
+            join_existing: part.join_existing,
+            attaches_files: part.attaches_files,
+            line_id: part.line_id,
         };
     });
 }
@@ -83,6 +87,13 @@ async function insertQuoteJob(connection, body) {
 
     const jobNumber = String(Number(JSON.parse(counterRows[0].metavalue)) + 1);
 
+    const claimed = await claimParts(
+        connection,
+        companyId,
+        normalisedParts.map((part) => ({ ...part, part_number: part.partNumber }))
+    );
+    const partIds = claimed.map((part) => part.part_id);
+
     const [jobResult] = await connection.execute(
         `INSERT INTO job (job_number, company_id, attention) VALUES (?, ?, ?)`,
         [jobNumber, companyId, attention ?? null]
@@ -95,28 +106,12 @@ async function insertQuoteJob(connection, body) {
     );
 
     const jobPartIds = [];
-    const partIds = [];
-    for (const part of normalisedParts) {
-        const [partResult] = await connection.execute(
-            `INSERT IGNORE INTO part (number, description) VALUES (?, ?)`,
-            [part.partNumber, part.description]
-        );
-
-        let partId = partResult.insertId;
-        if (partResult.affectedRows === 0) {
-            const [existingRows] = await connection.execute(
-                `SELECT id FROM part WHERE number = ?`,
-                [part.partNumber]
-            );
-            partId = existingRows[0].id;
-        }
-
+    for (const [index, part] of normalisedParts.entries()) {
         const [jobPartResult] = await connection.execute(
             `INSERT INTO job_part (job_id, part_id, quantity, price, rev, material, finish, stock_size, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [jobId, partId, part.quantity, part.price, part.rev, part.material, part.finish, part.stockSize, part.details]
+            [jobId, partIds[index], part.quantity, part.price, part.rev, part.material, part.finish, part.stockSize, part.details]
         );
         jobPartIds.push(jobPartResult.insertId);
-        partIds.push(partId);
     }
     await recalcJobTotals(connection, jobId);
 
