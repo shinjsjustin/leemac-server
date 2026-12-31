@@ -2,12 +2,12 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/requireRole');
-const multer = require('multer');
 const { searchParts } = require('../lib/partSearch');
 const { listParts } = require('../lib/adminParts');
 const { deletePart, PartDeleteError } = require('../lib/partDelete');
-
-const upload = multer({ storage: multer.memoryStorage() });
+const { receiveFiles } = require('../lib/jobFiles');
+const { insertPartFiles } = require('../lib/partFiles');
+const { withTransaction } = require('../lib/quoteRequests');
 
 // POST domain.com/api/internal/part/newpart
 // Create a new part with number and description. Returns existing part ID if the part number already exists. Affects: part table.
@@ -112,31 +112,17 @@ router.get('/getpart', async (req, res) => {
 
 // POST domain.com/api/internal/part/uploadblob
 // Upload a file attachment and link it to a specific part by part ID. Affects: uploaded_files table.
-router.post('/uploadblob', upload.array('files'), async(req, res)=>{
-    const files = req.files;
-    const id = req.query.id;
-    if(!files){
-        return res.status(400).json({error: 'No Files Uploaded'});
-    }
-
-    if(!id){
-        return res.status(400).json({error: 'No Id Provided'})
-    }
-
-    const fileName = files[0].originalname;
-    const mimetype = files[0].mimetype;
-    const buffer = files[0].buffer;
-    const size = files[0].size;
-
-    try{
-        const [result] = await db.execute(
-            'INSERT INTO uploaded_files (filename, mimetype, size, content, part_id) VALUES (?,?,?,?,?)', 
-            [fileName, mimetype, size, buffer, id]
-        );
-        
-        res.status(201).json({id: result.insertId})
-    }catch(e){
-        return res.status(500).json({error: e});
+router.post('/uploadblob', (req, res, next) => {
+    if (!req.query.id) return res.status(400).json({ error: 'No Id Provided' });
+    next();
+}, receiveFiles, async (req, res) => {
+    if (!req.files?.length) return res.status(400).json({ error: 'No Files Uploaded' });
+    try {
+        const [firstId] = await withTransaction(db, (conn) => insertPartFiles(conn, req.query.id, req.files));
+        res.status(201).json({ id: firstId });
+    } catch (e) {
+        console.error(e);
+        res.status(500).json({ error: 'Failed to upload files' });
     }
 });
 

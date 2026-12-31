@@ -1,9 +1,9 @@
 const express = require('express');
 const defaultDb = require('../db/db');
-const multer = require('multer');
 const { loadJobNotes, loadPartNotes } = require('../lib/jobNoteScope');
-
-const upload = multer({ storage: multer.memoryStorage() });
+const { receiveFiles } = require('../lib/jobFiles');
+const { insertNoteFiles } = require('../lib/partFiles');
+const { withTransaction } = require('../lib/quoteRequests');
 
 const AUTHOR_SQL = 'COALESCE(note.client_name, admin.name)';
 const IS_CLIENT_SQL = 'CASE WHEN note.client_name IS NULL THEN 0 ELSE 1 END';
@@ -140,31 +140,17 @@ router.get('/listnotes', async (req, res) => {
 
 // POST domain.com/api/internal/notes/uploadblob
 // Upload a file attachment and link it to a specific note by note ID. Affects: uploaded_files table.
-router.post('/uploadblob', upload.array('files'), async(req, res)=>{
-    const files = req.files;
-    const id = req.query.id;
-    if(!files){
-        return res.status(400).json({error: 'No Files Uploaded'});
-    }
-
-    if(!id){
-        return res.status(400).json({error: 'No Id Provided'})
-    }
-
-    const fileName = files[0].originalname;
-    const mimetype = files[0].mimetype;
-    const buffer = files[0].buffer;
-    const size = files[0].size;
-
-    try{
-        const [result] = await db.execute(
-            'INSERT INTO uploaded_files (filename, mimetype, size, content, note_id) VALUES (?,?,?,?,?)', 
-            [fileName, mimetype, size, buffer, id]
-        );
-        
-        res.status(201).json({id: result.insertId})
-    }catch(e){
-        return res.status(500).json({error: e});
+router.post('/uploadblob', (req, res, next) => {
+    if (!req.query.id) return res.status(400).json({ error: 'No Id Provided' });
+    next();
+}, receiveFiles, async (req, res) => {
+    if (!req.files?.length) return res.status(400).json({ error: 'No Files Uploaded' });
+    try {
+        const [firstId] = await withTransaction(db, (conn) => insertNoteFiles(conn, req.query.id, req.files));
+        res.status(201).json({ id: firstId });
+    } catch (e) {
+        console.error(e);
+        res.status(500).json({ error: 'Failed to upload files' });
     }
 });
 

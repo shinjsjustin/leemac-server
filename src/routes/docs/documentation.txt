@@ -559,7 +559,9 @@ Route mounting (server.js):
          Reads: note, admin, job
 
   POST   /api/internal/notes/uploadblob
-         Upload a file attachment and link it to a specific note.
+         Attach files (multipart field "files", up to 10, 20 MB each, allowed types) to a note
+         given by ?id=. All are saved or none. 201 {id} (the first file's); 400 no id, no
+         files, bad type or more than 10 files; 413 too large; 500 save failed.
          Affects: uploaded_files
 
   GET    /api/internal/notes/getblob
@@ -617,7 +619,9 @@ Route mounting (server.js):
          Reads: job_part, job
 
   POST   /api/internal/part/uploadblob
-         Upload a file attachment and link it to a specific part.
+         Attach files (multipart field "files", up to 10, 20 MB each, allowed types) to a part
+         given by ?id=. All are saved or none. 201 {id} (the first file's); 400 no id, no
+         files, bad type or more than 10 files; 413 too large; 500 save failed.
          Affects: uploaded_files
 
   GET    /api/internal/part/getblob

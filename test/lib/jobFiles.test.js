@@ -53,3 +53,11 @@ test('listJobFiles selects metadata for the job and never content', async () => 
     assert.match(db.calls[0].sql, /id, filename, mimetype, size, uploaded_at/);
     assert.doesNotMatch(db.calls[0].sql, /content|\*/);
 });
+
+test('file filter accepts the CAD types in any letter case', () => {
+    for (const name of ['a.nc', 'a.NC', 'a.slddrw', 'a.SLDDRW', 'a.stl', 'a.Stl', 'a.sldasm', 'a.SldAsm', 'a.x_b', 'a.X_B']) {
+        let accepted;
+        jobFileUpload.fileFilter({}, { originalname: name }, (err, ok) => { accepted = ok; });
+        assert.strictEqual(accepted, true, name);
+    }
+});

@@ -1,5 +1,6 @@
 const path = require('path');
 const multer = require('multer');
+const { MulterError } = multer;
 
 const BYTES_PER_MB = 1024 * 1024;
 const MAX_FILE_MB = 20;
@@ -10,6 +11,7 @@ const UPLOAD_LIMITS = { fileSize: MAX_FILE_MB * BYTES_PER_MB, files: MAX_FILES }
 const ALLOWED_EXTENSIONS = [
     '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.step', '.stp', '.igs', '.iges', '.dxf',
     '.dwg', '.x_t', '.sldprt', '.xlsx', '.xls', '.docx', '.doc', '.txt', '.csv',
+    '.nc', '.slddrw', '.stl', '.sldasm', '.x_b',
 ];
 
 const jobFileUpload = multer({
@@ -23,6 +25,19 @@ const jobFileUpload = multer({
         cb(err, false);
     },
 });
+
+// Runs the multer parse and maps its failures to JSON errors.
+function receiveFiles(req, res, next) {
+    jobFileUpload.array('files')(req, res, (err) => {
+        if (!err) return next();
+        if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `File exceeds the ${MAX_FILE_MB} MB limit` });
+        if (err.code === 'LIMIT_FILE_COUNT') return res.status(400).json({ error: `At most ${MAX_FILES} files can be uploaded at once` });
+        if (err.code === 'FILE_TYPE_NOT_ALLOWED' || err instanceof MulterError) {
+            return res.status(400).json({ error: err.message });
+        }
+        next(err);
+    });
+}
 
 async function insertJobFiles(db, jobId, files) {
     const ids = [];
@@ -44,4 +59,4 @@ async function listJobFiles(db, jobId) {
     return rows;
 }
 
-module.exports = { UPLOAD_LIMITS, ALLOWED_EXTENSIONS, jobFileUpload, insertJobFiles, listJobFiles };
+module.exports = { UPLOAD_LIMITS, ALLOWED_EXTENSIONS, jobFileUpload, receiveFiles, insertJobFiles, listJobFiles };

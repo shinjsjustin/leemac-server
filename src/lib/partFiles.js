@@ -8,16 +8,20 @@ function resolveMimetype(file) {
     return mime.getType(file.originalname) || GENERIC_MIMETYPE;
 }
 
-async function insertPartFiles(db, partId, files) {
+// ownerColumn is a fixed column name from the callers below, never request input.
+async function insertOwnedFiles(db, ownerColumn, ownerId, files) {
     const ids = [];
     for (const file of files) {
         const [result] = await db.execute(
-            `INSERT INTO uploaded_files (filename, mimetype, size, content, part_id) VALUES (?, ?, ?, ?, ?)`,
-            [file.originalname, resolveMimetype(file), file.size, file.buffer, partId]
+            `INSERT INTO uploaded_files (filename, mimetype, size, content, ${ownerColumn}) VALUES (?, ?, ?, ?, ?)`,
+            [file.originalname, resolveMimetype(file), file.size, file.buffer, ownerId]
         );
         ids.push(result.insertId);
     }
     return ids;
 }
 
-module.exports = { insertPartFiles };
+const insertPartFiles = (db, partId, files) => insertOwnedFiles(db, 'part_id', partId, files);
+const insertNoteFiles = (db, noteId, files) => insertOwnedFiles(db, 'note_id', noteId, files);
+
+module.exports = { insertPartFiles, insertNoteFiles };

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { insertPartFiles } = require('../../src/lib/partFiles');
+const { insertPartFiles, insertNoteFiles } = require('../../src/lib/partFiles');
 
 function makeDb(startId) {
     let id = startId;
@@ -53,4 +53,17 @@ test('insertPartFiles keeps a specific mimetype as sent even when the extension 
     const db = makeDb(0);
     await insertPartFiles(db, 1, [{ originalname: 'a.pdf', mimetype: 'image/png', size: 3, buffer: buf }]);
     assert.strictEqual(db.calls[0].params[1], 'image/png');
+});
+
+test('insertNoteFiles inserts one row per file with note id, resolving the mimetype', async () => {
+    const db = makeDb(10);
+    const ids = await insertNoteFiles(db, 4, [
+        { originalname: 'a.pdf', mimetype: 'application/octet-stream', size: 3, buffer: buf },
+        { originalname: 'b.png', mimetype: 'image/png', size: 4, buffer: buf },
+    ]);
+    assert.deepStrictEqual(ids, [11, 12]);
+    assert.match(db.calls[0].sql, /note_id/);
+    assert.doesNotMatch(db.calls[0].sql, /part_id/);
+    assert.deepStrictEqual(db.calls[0].params, ['a.pdf', 'application/pdf', 3, buf, 4]);
+    assert.deepStrictEqual(db.calls[1].params, ['b.png', 'image/png', 4, buf, 4]);
 });
