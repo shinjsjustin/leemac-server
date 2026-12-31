@@ -47,3 +47,50 @@ test('picking a history entry leaves Material and Finish blank but fills the res
   expect(input('Finish').value).toBe('');
   view.unmount();
 });
+
+const reply = (status, body = {}) => ({ status, ok: status < 400, json: async () => body });
+const setValue = (el, value) => act(async () => {
+  const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+test('a refused file is named with its reason, the rest are sent and the part still joins the job', async () => {
+  const events = [];
+  window.alert = jest.fn((text) => events.push(`alert ${text}`));
+  apiFetch.mockImplementation(async (url, options) => {
+    if (url === '/internal/part/newpart') return reply(201, { id: 5, existing: false });
+    if (url === '/internal/part/uploadblob?id=5') {
+      const { name } = options.body.get('files');
+      events.push(`upload ${name}`);
+      return name === 'b.exe' ? reply(400, { error: 'File type .exe is not allowed' }) : reply(201, { id: 1 });
+    }
+    events.push(url);
+    return reply(200);
+  });
+  let view;
+  await act(async () => { view = render(<AddPart jobId={1} onPartAdded={() => events.push('added')} />); });
+  const c = view.container;
+  const input = (placeholder) => c.querySelector(`[placeholder="${placeholder}"]`);
+  await setValue(input('Part Number'), 'B2');
+  await setValue(input('Description'), 'Plate');
+  await setValue(input('Unit Price'), '3');
+  await setValue(input('Quantity'), '2');
+  const picker = c.querySelector('input[type="file"]');
+  await act(async () => {
+    Object.defineProperty(picker, 'files', { value: ['a.pdf', 'b.exe', 'c.pdf'].map((n) => new File(['x'], n)), configurable: true });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => { c.querySelector('button[type="submit"]').click(); });
+
+  expect(events).toEqual([
+    'upload a.pdf',
+    'upload b.exe',
+    'upload c.pdf',
+    expect.stringContaining('b.exe: File type .exe is not allowed'),
+    '/internal/job/jobpartjoin',
+    'added',
+  ]);
+  expect(events[3]).toContain('part page');
+  view.unmount();
+});

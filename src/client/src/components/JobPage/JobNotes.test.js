@@ -1,4 +1,4 @@
-import React, { act } from 'react';
+import React, { act, useState } from 'react';
 import { render } from '../../testUtils/render';
 import JobNotes from './JobNotes';
 import { apiFetch } from '../../api/apiFetch';
@@ -142,4 +142,97 @@ test.each([0, 1, 2, 3])('level %i: Add note, Shared with client and Share stay',
   expect(button(c, 'Add note')).toBeTruthy();
   expect(c.textContent).toContain('Shared with client');
   expect(button(c, 'Share')).toBeTruthy();
+});
+
+const attach = (c, file) => act(async () => {
+  const input = c.querySelector('input[type="file"]');
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+const callsTo = (url) => apiFetch.mock.calls.filter((x) => x[0].startsWith(url));
+
+// Refuses uploads with an nginx-style HTML 413 until `server.accepts` is set.
+const refusingServer = () => {
+  const server = { accepts: false };
+  const base = apiFetch.getMockImplementation();
+  apiFetch.mockImplementation(async (url, opts) => {
+    if (!url.startsWith('/internal/notes/uploadblob') || server.accepts) return base(url, opts);
+    return { status: 413, ok: false, json: async () => { throw new SyntaxError('<html>'); } };
+  });
+  return server;
+};
+
+const refusedNote = async () => {
+  const server = refusingServer();
+  const c = await mount();
+  await typeNote(c, 'With file');
+  const files = [new File(['abc'], 'a.pdf'), new File(['abc'], 'b.pdf')];
+  await attach(c, files[0]);
+  await attach(c, files[1]);
+  await click(button(c, 'Add note'));
+  return { c, server, files };
+};
+
+test('a refused upload alerts the reason, keeps the note and files, and reloads', async () => {
+  const { c, files } = await refusedNote();
+  expect(callsTo('/internal/notes/uploadblob')).toHaveLength(1);
+  expect(callsTo('/internal/notes/uploadblob')[0][1].body.getAll('files')).toEqual(files);
+  expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('too big for the server'));
+  expect(c.querySelector('textarea').value).toBe('With file');
+  expect(c.querySelectorAll('.jn-attached li')).toHaveLength(2);
+  expect(callsTo('/internal/notes/getnote')).toHaveLength(2);
+});
+
+test('pressing Add note again uploads to the saved note, and success forgets it', async () => {
+  const { c, server, files } = await refusedNote();
+  await click(button(c, 'Add note'));
+  server.accepts = true;
+  await click(button(c, 'Add note'));
+  expect(callsTo('/internal/notes/newnote')).toHaveLength(1);
+  const uploads = callsTo('/internal/notes/uploadblob');
+  expect(uploads.map((x) => x[0])).toEqual(Array(3).fill('/internal/notes/uploadblob?id=77'));
+  expect(uploads[2][1].body.getAll('files')).toEqual(files);
+  expect(c.querySelector('textarea').value).toBe('');
+  await typeNote(c, 'With file');
+  await click(button(c, 'Add note'));
+  expect(callsTo('/internal/notes/newnote')).toHaveLength(2);
+});
+
+test.each([
+  ['the text', (c) => typeNote(c, 'Changed')],
+  ['the shared value', (c) => click(c.querySelector('input[type="checkbox"]'))],
+])('changing %s after a refusal saves a new note', async (_, change) => {
+  const { c } = await refusedNote();
+  await change(c);
+  await click(button(c, 'Add note'));
+  expect(callsTo('/internal/notes/newnote')).toHaveLength(2);
+});
+
+test('deleting the saved note forgets it', async () => {
+  const base = apiFetch.getMockImplementation();
+  apiFetch.mockImplementation(async (url, opts) => (
+    url.startsWith('/internal/notes/newnote') ? reply(201, { id: 1 }) : base(url, opts)
+  ));
+  const { c } = await refusedNote();
+  await click(c.querySelectorAll('.jn-note')[0].querySelector('button.danger'));
+  await click(button(c, 'Add note'));
+  expect(callsTo('/internal/notes/newnote')).toHaveLength(2);
+});
+
+test('the saved note is not reused on another job', async () => {
+  refusingServer();
+  let showJob;
+  const Host = () => {
+    const [jobId, setJobId] = useState(55);
+    showJob = setJobId;
+    return <JobNotes jobId={jobId} userId={4} accessLevel={3} />;
+  };
+  let c;
+  await act(async () => { c = render(<Host />).container; });
+  await typeNote(c, 'With file');
+  await attach(c, new File(['abc'], 'a.pdf'));
+  await click(button(c, 'Add note'));
+  await act(async () => { showJob(56); });
+  await click(button(c, 'Add note'));
+  expect(callsTo('/internal/notes/newnote').map((x) => x[1].body.jobid)).toEqual([55, 56]);
 });

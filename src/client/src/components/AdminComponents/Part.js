@@ -4,6 +4,7 @@ import { jwtDecode } from 'jwt-decode';
 import '../Styling/RequestDetails.css';
 import AdminLayout from '../AdminLayout/AdminLayout';
 import { apiFetch } from '../../api/apiFetch';
+import { uploadEach, refusedList } from './uploadFiles';
 import { PdfPageStack } from '../PdfImage';
 import QcDrawing from '../ClientComponents/QcDrawing';
 import AdminQcPhotos, { cardId } from './AdminQcPhotos';
@@ -225,25 +226,10 @@ const Part = () => {
     };
 
     const handleFileUpload = async () => {
-        try {
-            for (let i = 0; i < newFiles.length; i++) {
-                const formData = new FormData();
-                formData.append('files', newFiles[i]);
-                const fileResponse = await apiFetch(`/internal/part/uploadblob?id=${id}`, {
-                    method: 'POST',
-                    body: formData,
-                });
-
-                if (!fileResponse.ok) {
-                    throw new Error('File upload failed');
-                }
-            }
-            setNewFiles([]);
-            fetchFiles();
-        } catch (error) {
-            console.error('Error uploading file:', error);
-            alert(`Failed to upload file. ${error.message}`);
-        }
+        const refused = await uploadEach(`/internal/part/uploadblob?id=${id}`, newFiles);
+        setNewFiles(refused.map(({ file }) => file));
+        fetchFiles();
+        if (refused.length > 0) alert(`These files were not saved.\n${refusedList(refused)}`);
     };
 
     const handleFilePreview = (url) => {

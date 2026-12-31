@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { jwtDecode } from 'jwt-decode';
 import '../Styling/RequestTable.css';
 import { apiFetch } from '../../api/apiFetch';
+import { uploadEach, refusedList } from './uploadFiles';
 
 const AddPart = ({ jobId, onPartAdded }) => {
     const token = localStorage.getItem('token');
@@ -104,18 +105,9 @@ const AddPart = ({ jobId, onPartAdded }) => {
     
                 // 2. Upload files only if the part was newly created
                 if (!isExisting && files.length > 0) {
-                    for (let i = 0; i < files.length; i++) {
-                        const formData = new FormData();
-                        formData.append('files', files[i]);
-    
-                        const fileResponse = await apiFetch(
-                            `/internal/part/uploadblob?id=${partId}`,
-                            { method: 'POST', body: formData }
-                        );
-    
-                        if (!fileResponse.ok) {
-                            throw new Error('File upload failed');
-                        }
+                    const refused = await uploadEach(`/internal/part/uploadblob?id=${partId}`, files);
+                    if (refused.length > 0) {
+                        alert(`These files were not saved. Add them on the part page.\n${refusedList(refused)}`);
                     }
                 }
     

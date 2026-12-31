@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../api/apiFetch';
 import { canWrite } from '../../config/access';
 import { NOTE_TABS, SHARED_LABEL, visibilityLabel } from '../noteLabels';
+import { uploadFiles } from '../AdminComponents/uploadFiles';
 import './jobSide.css';
 
 export default function JobNotes({ jobId, userId, accessLevel }) {
@@ -11,6 +12,8 @@ export default function JobNotes({ jobId, userId, accessLevel }) {
   const [shared, setShared] = useState(false);
   const [attached, setAttached] = useState([]);
   const inputRef = useRef(null);
+  // A note whose files were refused, so pressing Add note again does not save it twice.
+  const savedRef = useRef(null);
 
   const fetchNotes = useCallback(async () => {
     try {
@@ -32,21 +35,29 @@ export default function JobNotes({ jobId, userId, accessLevel }) {
   const addNote = async () => {
     if (!draft.trim()) return alert('Note content cannot be empty.');
     try {
-      const res = await apiFetch('/internal/notes/newnote', {
-        method: 'POST',
-        body: { content: draft, userid: userId, jobid: jobId, shared },
-      });
-      const data = await res.json();
-      if (res.status !== 201) {
-        console.error(data);
-        return alert('Failed to add note.');
+      const saved = savedRef.current;
+      let noteId = saved?.jobId === jobId && saved.content === draft && saved.shared === shared ? saved.id : null;
+      if (noteId === null) {
+        const res = await apiFetch('/internal/notes/newnote', {
+          method: 'POST',
+          body: { content: draft, userid: userId, jobid: jobId, shared },
+        });
+        const data = await res.json();
+        if (res.status !== 201) {
+          console.error(data);
+          return alert('Failed to add note.');
+        }
+        noteId = data.id;
       }
       if (attached.length > 0) {
-        const formData = new FormData();
-        attached.forEach((file) => formData.append('files', file));
-        const fileRes = await apiFetch(`/internal/notes/uploadblob?id=${data.id}`, { method: 'POST', body: formData });
-        if (!fileRes.ok) throw new Error('File upload failed');
+        const { ok, message } = await uploadFiles(`/internal/notes/uploadblob?id=${noteId}`, attached);
+        if (!ok) {
+          savedRef.current = { id: noteId, jobId, content: draft, shared };
+          fetchNotes();
+          return alert(`The note was saved, but its files were not: ${message}`);
+        }
       }
+      savedRef.current = null;
       setDraft('');
       setAttached([]);
       fetchNotes();
@@ -77,6 +88,7 @@ export default function JobNotes({ jobId, userId, accessLevel }) {
         console.error(await res.json());
         return alert('Failed to delete note.');
       }
+      if (savedRef.current?.id === id) savedRef.current = null;
       fetchNotes();
     } catch (e) {
       console.error(e);

@@ -9,6 +9,7 @@ import './addParts.css';
 const ACCEPT = [
   '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.step', '.stp', '.igs', '.iges', '.dxf',
   '.dwg', '.x_t', '.sldprt', '.xlsx', '.xls', '.docx', '.doc', '.txt', '.csv',
+  '.nc', '.slddrw', '.stl', '.sldasm', '.x_b',
 ].join(',');
 
 const AddParts = () => {
