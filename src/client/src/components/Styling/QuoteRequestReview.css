@@ -86,3 +86,26 @@ button.review-match-job {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The dark admin shell passes its light text colour to the review page's light cards. */
+.admin-shell .request-inbox-wrap:has(.request-review-body) > * {
+  color: var(--ink, #111);
+}
+
+.admin-shell .review-warning.join-warning button[aria-pressed='true'] {
+  background: #8a5a00;
+  border-color: #8a5a00;
+  color: #fff;
+}
+
+/* The inbox rail and price sheet have fixed widths, so a phone stacks them. */
+@media (max-width: 600px) {
+  .admin-shell .request-inbox-wrap:has(.request-review-body),
+  .admin-shell .request-inbox-wrap .request-review-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-shell .request-inbox-wrap:has(.request-review-body) .request-inbox {
+    position: static;
+  }
+}

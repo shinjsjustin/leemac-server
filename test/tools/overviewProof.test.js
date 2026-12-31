@@ -728,6 +728,14 @@ test('part-cards-shots is a registered suite that all leaves out', () => {
   assert.match(run.stderr, /part-cards-shots/);
 });
 
+test('join-part-shots is a registered suite that all leaves out', () => {
+  const { SUITES } = require('../../tools/overview-proof/joinPartShots');
+  assert.strictEqual(typeof SUITES['join-part-shots'], 'function');
+  assert.ok(!ALL_SUITE_NAMES.includes('join-part-shots'));
+  const run = require('node:child_process').spawnSync(process.execPath, [require.resolve('../../tools/overview-proof/run.js'), 'nope'], { encoding: 'utf8' });
+  assert.match(run.stderr, /join-part-shots/);
+});
+
 test('part card fixtures page ten parts newest first and filter them, only once asked', () => {
   const { includePartCards } = require('../../tools/overview-proof/fixtures');
   const page = (query) => replyFor('GET', `/api/internal/part/getparts?${query}`).body;
