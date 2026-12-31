@@ -4,6 +4,8 @@ const db = require('../../db/db');
 const { createQuoteJob, QuoteJobError } = require('../../lib/quoteJob');
 const { NO_BID_CLEAR, updateJobPo } = require('../../lib/jobPo');
 const { withTaxTotals } = require('../../lib/jobTotals');
+const { moveJobCompany } = require('../../lib/jobMove');
+const { withTransaction } = require('../../lib/quoteRequests');
 const { loadJobSummary } = require('../../lib/jobSummary');
 const { invoiceNumberOwner, isDuplicateInvoice } = require('../../lib/invoiceNumbers');
 
@@ -126,9 +128,17 @@ router.post('/updatedetails', async (req, res) => {
             const owner = await invoiceNumberOwner(db, invoiceNumber, jobId);
             if (owner !== null) return res.status(409).json({ error: `Invoice number ${invoiceNumber} is already used by job ${owner}` });
         }
-        const write = (conn) => conn.execute(`UPDATE job SET ${setClauses.join(', ')} WHERE id = ?`, params);
+        const isCompanySent = req.body.companyId !== undefined;
+        const write = async (conn) => {
+            if (isCompanySent) await moveJobCompany(conn, jobId, req.body.companyId);
+            return conn.execute(`UPDATE job SET ${setClauses.join(', ')} WHERE id = ?`, params);
+        };
         const changesTotals = req.body.tax !== undefined || req.body.taxPercent !== undefined || invoiceNumber !== '';
-        const [result] = changesTotals ? await withTaxTotals(db, jobId, write) : await write(db);
+        let saved;
+        if (changesTotals) saved = await withTaxTotals(db, jobId, write);
+        else if (isCompanySent) saved = await withTransaction(db, write);
+        else saved = await write(db);
+        const [result] = saved;
         if (result.affectedRows === 0) {
             return res.status(404).json({ error: 'Job not found' });
         }

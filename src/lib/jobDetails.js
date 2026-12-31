@@ -1,3 +1,6 @@
+const { moveJobCompany } = require('./jobMove');
+const { withTransaction } = require('./quoteRequests');
+
 const ATTENTION_MAX_LENGTH = 100; // job.attention is VARCHAR(100)
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -59,7 +62,13 @@ async function updateJobDetails(db, jobId, body) {
     }
     if (columns.length === 0) throw new DetailsError('No fields to update');
 
-    const [result] = await db.execute(`UPDATE job SET ${columns.join(', ')} WHERE id = ?`, [...params, jobId]);
+    const write = (conn) => conn.execute(`UPDATE job SET ${columns.join(', ')} WHERE id = ?`, [...params, jobId]);
+    const [result] = Object.prototype.hasOwnProperty.call(body, 'company_id')
+        ? await withTransaction(db, async (conn) => {
+            await moveJobCompany(conn, jobId, body.company_id);
+            return write(conn);
+        })
+        : await write(db);
     if (result.affectedRows === 0) throw new DetailsError('Job not found', 404);
 }
 
