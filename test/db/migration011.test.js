@@ -46,5 +46,5 @@ test('schema.sql has a matching admin_trusted_device table', () => {
   assert.match(table, /PRIMARY KEY \(`id`\)/);
   assert.match(table, /UNIQUE KEY `uniq_admin_trusted_device_hash` \(`token_hash`\)/);
   assert.match(table, /KEY `idx_admin_trusted_device_admin` \(`admin_id`\)/);
-  assert.match(table, /ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\s*$/);
+  assert.match(table, /^[^;]*ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;/);
 });

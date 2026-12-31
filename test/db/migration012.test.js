@@ -112,5 +112,4 @@ test('schema.sql has matching tables, columns, keys and cascades', () => {
   assert.match(schemaTable('quote_request_line'), /FOREIGN KEY \(`request_id`\) REFERENCES `quote_request` \(`id`\) ON DELETE CASCADE/);
   assert.match(schemaTable('quote_request_file'), /FOREIGN KEY \(`request_id`\) REFERENCES `quote_request` \(`id`\) ON DELETE CASCADE/);
   assert.match(schemaTable('quote_request_file'), /FOREIGN KEY \(`line_id`\) REFERENCES `quote_request_line` \(`id`\) ON DELETE CASCADE/);
-  assert.match(schema, /ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\s*$/);
 });

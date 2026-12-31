@@ -88,5 +88,4 @@ test('schema.sql has matching tables, columns, keys and the source_part_id colum
     line.indexOf('`bourne_suggestion`') < line.indexOf('`source_part_id`'),
     'source_part_id comes after bourne_suggestion'
   );
-  assert.match(schema, /ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\s*$/);
 });

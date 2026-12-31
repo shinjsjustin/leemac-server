@@ -705,3 +705,43 @@ CREATE TABLE `company` (
   `bill_to_line5` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `clients` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) NOT NULL,
+  `email` varchar(255) DEFAULT NULL,
+  `password` varchar(255) DEFAULT NULL,
+  `company_id` int DEFAULT NULL,
+  `username` varchar(255) DEFAULT NULL,
+  `email_verified_at` datetime DEFAULT NULL,
+  `failed_logins` int NOT NULL DEFAULT 0,
+  `locked_until` datetime DEFAULT NULL,
+  `totp_secret` varchar(255) DEFAULT NULL,
+  `totp_enabled_at` datetime DEFAULT NULL,
+  `totp_last_step` bigint DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_clients_email` (`email`),
+  UNIQUE KEY `username` (`username`),
+  KEY `fk_clients_company` (`company_id`),
+  CONSTRAINT `fk_clients_company` FOREIGN KEY (`company_id`) REFERENCES `company` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `job_period` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `job_id` int NOT NULL,
+  `financial_period_id` int NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_job_period` (`job_id`,`financial_period_id`),
+  KEY `financial_period_id` (`financial_period_id`),
+  CONSTRAINT `job_period_ibfk_1` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `job_period_ibfk_2` FOREIGN KEY (`financial_period_id`) REFERENCES `financial_period` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `job_admin` (
+  `job_id` int NOT NULL,
+  `admin_id` int NOT NULL,
+  PRIMARY KEY (`job_id`,`admin_id`),
+  KEY `admin_id` (`admin_id`),
+  CONSTRAINT `job_admin_ibfk_1` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `job_admin_ibfk_2` FOREIGN KEY (`admin_id`) REFERENCES `admin` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

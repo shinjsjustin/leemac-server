@@ -32,6 +32,7 @@ const columnList = (text) => unquote(text).split(',').map((c) => c.trim());
 
 const SQLITE_TYPES = [
   [/^int\b/i, 'INTEGER'],
+  [/^bigint\b/i, 'INTEGER'],
   [/^tinyint\(1\)/i, 'INTEGER'],
   [/^varchar\(\d+\)/i, 'TEXT'],
   [/^datetime\b/i, 'TEXT'],
@@ -62,9 +63,19 @@ const parseColumn = (def) => {
 };
 
 const parseForeignKey = (text) => {
-  const m = text.match(/^FOREIGN KEY\s*\(([^)]+)\)\s*REFERENCES\s+`?(\w+)`?\s*\(([^)]+)\)(?:\s+ON DELETE (CASCADE|SET NULL))?$/i);
+  const m = text.match(/^(?:CONSTRAINT\s+`?(\w+)`?\s+)?FOREIGN KEY\s*\(([^)]+)\)\s*REFERENCES\s+`?(\w+)`?\s*\(([^)]+)\)(?:\s+ON DELETE (CASCADE|SET NULL))?(\s+ON UPDATE CASCADE)?$/i);
   if (!m) unsupported('foreign key', text);
-  return { cols: columnList(m[1]), refTable: m[2], refCols: columnList(m[3]), onDelete: m[4] ? m[4].toUpperCase() : null };
+  const [, name, cols, refTable, refCols, onDelete, onUpdate] = m;
+  // ON UPDATE is only taken in the named, dump-style form that schema.sql uses.
+  if (onUpdate && !name) unsupported('foreign key', text);
+  return {
+    name,
+    cols: columnList(cols),
+    refTable,
+    refCols: columnList(refCols),
+    onDelete: onDelete ? onDelete.toUpperCase() : null,
+    onUpdate: onUpdate ? 'CASCADE' : null,
+  };
 };
 
 const parseUnique = (text) => {
@@ -87,7 +98,7 @@ const parseTableBody = (body) => {
       model.pk = columnList(m[1]);
     } else if (/^UNIQUE KEY\b/i.test(item)) model.uniques.push(parseUnique(item));
     else if (/^KEY\b/i.test(item)) model.indexes.push(parseIndex(item));
-    else if (/^FOREIGN KEY\b/i.test(item)) model.fks.push(parseForeignKey(item));
+    else if (/^(FOREIGN KEY|CONSTRAINT)\b/i.test(item)) model.fks.push(parseForeignKey(item));
     else model.columns.push(parseColumn(item));
   }
   return model;
@@ -107,8 +118,9 @@ const emitTable = (name, model) => {
   if (model.pk.length && !autoPk) lines.push(`PRIMARY KEY (${model.pk.join(', ')})`);
   for (const u of model.uniques) lines.push(`CONSTRAINT ${u.name} UNIQUE (${u.cols.join(', ')})`);
   for (const f of model.fks) {
-    const action = f.onDelete ? ` ON DELETE ${f.onDelete}` : '';
-    lines.push(`FOREIGN KEY (${f.cols.join(', ')}) REFERENCES ${f.refTable} (${f.refCols.join(', ')})${action}`);
+    const constraint = f.name ? `CONSTRAINT ${f.name} ` : '';
+    const action = (f.onDelete ? ` ON DELETE ${f.onDelete}` : '') + (f.onUpdate ? ` ON UPDATE ${f.onUpdate}` : '');
+    lines.push(`${constraint}FOREIGN KEY (${f.cols.join(', ')}) REFERENCES ${f.refTable} (${f.refCols.join(', ')})${action}`);
   }
   return `CREATE TABLE ${name} (\n  ${lines.join(',\n  ')}\n)`;
 };
@@ -116,7 +128,7 @@ const emitTable = (name, model) => {
 const statementsOf = (sql) =>
   sql.replace(/^\s*--.*$/gm, '').split(';').map((s) => s.trim()).filter(Boolean);
 
-const TABLE_OPTIONS = /^\s*ENGINE=InnoDB(?:\s+DEFAULT CHARSET=utf8mb4)?\s*$/i;
+const TABLE_OPTIONS = /^\s*ENGINE=InnoDB(?:\s+DEFAULT CHARSET=utf8mb4(?:\s+COLLATE=utf8mb4_0900_ai_ci)?)?\s*$/i;
 
 function createMigrationDb() {
   const db = new DatabaseSync(':memory:');
