@@ -2,17 +2,18 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../../api/apiFetch';
 import { fetchAdminDrawingUrl } from '../../api/adminDrawing';
 import { jobNet } from './expenseTotals';
+import { localDay } from '../localDay';
 import './jobBilling.css';
 
 const EXPENSE_LEVEL = 3;
-const EMPTY_EXPENSE = { description: '', vendor: '', amount: '', expense_date: '', category: '', notes: '' };
+const newExpense = () => ({ description: '', vendor: '', amount: '', expense_date: localDay(), category: '', notes: '' });
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dateOnly = (value) => (value ? String(value).split('T')[0] : '');
 
 export default function JobExpenses({ jobId, job, accessLevel, onTotal }) {
   const [expenses, setExpenses] = useState([]);
   const [showForm, setShowForm] = useState(false);
-  const [draft, setDraft] = useState(EMPTY_EXPENSE);
+  const [draft, setDraft] = useState(newExpense);
 
   const fetchExpenses = useCallback(async () => {
     if (accessLevel < EXPENSE_LEVEL) return;
@@ -50,11 +51,16 @@ export default function JobExpenses({ jobId, job, accessLevel, onTotal }) {
     }
   };
 
+  const toggleForm = () => {
+    if (!showForm) setDraft(newExpense());
+    setShowForm(!showForm);
+  };
+
   const handleCreate = async (e) => {
     e.preventDefault();
     const ok = await send('/internal/expenses/create', { method: 'POST', body: { ...draft, jobIds: [jobId] } }, 'Failed to create expense', 'Error creating expense.');
     if (!ok) return;
-    setDraft(EMPTY_EXPENSE);
+    setDraft(newExpense());
     setShowForm(false);
     fetchExpenses();
   };
@@ -96,7 +102,7 @@ export default function JobExpenses({ jobId, job, accessLevel, onTotal }) {
     <section className="jb-card">
       <div className="jb-head">
         <h2>Expenses</h2>
-        <button type="button" className="jb-tools" onClick={() => setShowForm((prev) => !prev)}>
+        <button type="button" className="jb-tools" onClick={toggleForm}>
           {showForm ? 'Cancel' : '+ Create expense'}
         </button>
       </div>

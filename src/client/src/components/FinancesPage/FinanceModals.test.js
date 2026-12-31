@@ -62,3 +62,25 @@ describe('AddInvoiceRangeModal submit', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CreateExpenseModal date', () => {
+  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 31, 23, 30)));
+  afterEach(() => jest.useRealTimers());
+
+  it('opens on the local day in the late evening and posts it', async () => {
+    apiFetch.mockResolvedValue(reply({}));
+    const c = await mount(<CreateExpenseModal token="t" period={PERIOD} onClose={jest.fn()} onCreated={jest.fn()} />);
+    expect(c.querySelector('input[name="expense_date"]').value).toBe('2026-12-31');
+
+    await act(async () => {
+      setValue(c.querySelector('input[name="description"]'), 'Bolts');
+      setValue(c.querySelector('input[name="amount"]'), '3.25');
+    });
+    await act(async () => { button(c, 'Create Expense').click(); });
+
+    expect(apiFetch).toHaveBeenCalledWith('/internal/expenses/create', {
+      method: 'POST',
+      body: { description: 'Bolts', vendor: '', amount: 3.25, expense_date: '2026-12-31', category: '', notes: '', periodIds: [4] },
+    });
+  });
+});

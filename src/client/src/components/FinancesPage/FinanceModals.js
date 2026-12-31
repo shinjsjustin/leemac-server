@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../../api/apiFetch';
+import { localDay } from '../localDay';
 
 // ── Create Period Modal ───────────────────────────────────────────────────────
 export const CreatePeriodModal = ({ token, onClose, onCreated }) => {
@@ -154,7 +155,7 @@ export const CreateExpenseModal = ({ token, period, onClose, onCreated }) => {
         description: '',
         vendor: '',
         amount: '',
-        expense_date: new Date().toISOString().split('T')[0],
+        expense_date: localDay(),
         category: '',
         notes: ''
     });

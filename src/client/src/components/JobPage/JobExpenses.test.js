@@ -97,3 +97,44 @@ test.each([[null], [''], ['0.00']])('shows a dash instead of net when total_cost
   expect(foot).not.toContain('-$');
   expect(onTotal).toHaveBeenCalledWith(50.5);
 });
+
+describe('new expense date', () => {
+  const submit = (c) => act(async () => { c.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  const value = (c, name) => c.querySelector(`form input[name="${name}"]`).value;
+
+  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 31, 23, 30)));
+  afterEach(() => jest.useRealTimers());
+
+  test('opens on the local day in the late evening and posts it', async () => {
+    const c = await mount();
+    await click(button(c, '+ Create expense'));
+    expect(value(c, 'expense_date')).toBe('2026-12-31');
+    await type(c.querySelector('input[name="description"]'), 'Bolts');
+    await type(c.querySelector('input[name="amount"]'), '3.25');
+    await submit(c);
+    expect(apiFetch).toHaveBeenCalledWith('/internal/expenses/create', {
+      method: 'POST',
+      body: { description: 'Bolts', vendor: '', amount: '3.25', expense_date: '2026-12-31', category: '', notes: '', jobIds: [55] },
+    });
+  });
+
+  test('uses the day the form is opened when the page was left open overnight', async () => {
+    const c = await mount();
+    jest.setSystemTime(new Date(2027, 0, 1, 8, 0));
+    await click(button(c, '+ Create expense'));
+    expect(value(c, 'expense_date')).toBe('2027-01-01');
+  });
+
+  test('reopens after a save empty apart from the current local day', async () => {
+    const c = await mount();
+    await click(button(c, '+ Create expense'));
+    await type(c.querySelector('input[name="description"]'), 'Bolts');
+    await type(c.querySelector('input[name="amount"]'), '3.25');
+    await type(c.querySelector('input[name="expense_date"]'), '2026-10-05');
+    await submit(c);
+    jest.setSystemTime(new Date(2027, 0, 1, 8, 0));
+    await click(button(c, '+ Create expense'));
+    expect(['description', 'vendor', 'amount', 'expense_date', 'category', 'notes'].map((n) => value(c, n)))
+      .toEqual(['', '', '', '2027-01-01', '', '']);
+  });
+});
