@@ -2,7 +2,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
 const { start } = require('../helpers/server');
-const { makeFakeDb } = require('../helpers/fakeDb');
+const { makeFakeTxDb } = require('../helpers/fakeTxDb');
 
 const dbPath = require.resolve('../../src/db/db.js');
 let db;
@@ -13,14 +13,18 @@ require.cache[dbPath] = {
     exports: {
         execute: (...a) => db.execute(...a),
         query: (...a) => db.query(...a),
+        getConnection: (...a) => db.getConnection(...a),
     },
 };
 
 const JOB_SUMMARY_ROW = { company_id: 1 };
 
 beforeEach(() => {
-    db = makeFakeDb([{ match: /FROM job\s+JOIN company/, rows: [JOB_SUMMARY_ROW] }]);
+    db = makeFakeTxDb([{ match: /FROM job\s+JOIN company/, rows: [JOB_SUMMARY_ROW] }]);
 });
+
+// The part line writes, without the transaction and totals calls around them.
+const partWrites = () => db.calls.filter((c) => /^(INSERT INTO|UPDATE) job_part/.test(c.sql));
 
 async function withServer(fn) {
     const app = express();
@@ -48,9 +52,9 @@ test('jobpartjoin stores cents price and trimmed part fields', async () => {
         });
         assert.strictEqual(res.status, 201);
     });
-    assert.strictEqual(db.calls.length, 1);
-    assert.match(db.calls[0].sql, /INSERT INTO job_part \(job_id, part_id, quantity, price, rev, details, material, finish, stock_size\)/);
-    assert.deepStrictEqual(db.calls[0].params, [1, 2, 3, 12.5, 'A', 'd', '6061', 'anodize', '1x2']);
+    assert.strictEqual(partWrites().length, 1);
+    assert.match(partWrites()[0].sql, /INSERT INTO job_part \(job_id, part_id, quantity, price, rev, details, material, finish, stock_size\)/);
+    assert.deepStrictEqual(partWrites()[0].params, [1, 2, 3, 12.5, 'A', 'd', '6061', 'anodize', '1x2']);
 });
 
 test('jobpartjoin uses null for missing or empty part fields', async () => {
@@ -59,7 +63,7 @@ test('jobpartjoin uses null for missing or empty part fields', async () => {
             jobId: 1, partId: 2, quantity: 3, price: 5, rev: 'A', details: 'd', finish: '  ',
         })
     );
-    assert.deepStrictEqual(db.calls[0].params, [1, 2, 3, 5, 'A', 'd', null, null, null]);
+    assert.deepStrictEqual(partWrites()[0].params, [1, 2, 3, 5, 'A', 'd', null, null, null]);
 });
 
 test('jobpartjoin returns 400 and runs no query for an invalid price', async () => {
@@ -79,10 +83,10 @@ test('updatejobpartjoin from an old client updates only the original columns', a
         assert.strictEqual(res.status, 200);
     });
     assert.strictEqual(
-        db.calls[0].sql.replace(/\s+/g, ' '),
+        partWrites()[0].sql.replace(/\s+/g, ' '),
         'UPDATE job_part SET quantity = ?, price = ?, rev = ?, details = ?, note = ? WHERE job_id = ? AND part_id = ?'
     );
-    assert.deepStrictEqual(db.calls[0].params, [3, 4, 'A', 'd', null, 1, 2]);
+    assert.deepStrictEqual(partWrites()[0].params, [3, 4, 'A', 'd', null, 1, 2]);
 });
 
 test('updatejobpartjoin sets only the part fields present in the body', async () => {
@@ -92,7 +96,7 @@ test('updatejobpartjoin sets only the part fields present in the body', async ()
             material: ' steel ', stock_size: '',
         })
     );
-    const { sql, params } = db.calls[0];
+    const { sql, params } = partWrites()[0];
     assert.match(sql, /note = \?, material = \?, stock_size = \? WHERE/);
     assert.doesNotMatch(sql, /finish/);
     assert.deepStrictEqual(params, [3, 7.26, 'A', 'd', null, 'steel', null, 1, 2]);

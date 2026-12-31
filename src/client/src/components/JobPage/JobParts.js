@@ -71,6 +71,7 @@ export default function JobParts({ jobId, job, parts, setParts, stages, accessLe
       if (res.status === 200) {
         alert('Part removed successfully!');
         setParts((prev) => prev.filter((part) => part.id !== partId));
+        onJobChanged();
       } else {
         console.error(data);
         alert('Failed to remove part.');
@@ -106,6 +107,7 @@ export default function JobParts({ jobId, job, parts, setParts, stages, accessLe
         Object.entries(prev).filter(([jobPartId]) => !savedIds.has(Number(jobPartId)))
       ));
       setUpdateAllResult({ saved: data.saved.length, failed: data.failed });
+      onJobChanged();
     } catch (e) {
       console.error(e);
       alert('Error occurred while updating parts.');
@@ -154,6 +156,23 @@ export default function JobParts({ jobId, job, parts, setParts, stages, accessLe
     }
   };
 
+  // Reads partEdits, not the part objects, so typed values survive a job reload.
+  const handleUpdateLine = (part) => {
+    const edits = partEdits[part.job_part_id] ?? {};
+    return handleUpdateJobPartJoin(
+      part.id,
+      parseInt(edits.quantity, 10) || part.quantity,
+      parseFloat(edits.price) || part.price,
+      edits.rev || part.rev,
+      edits.details || part.details,
+      edits.note ?? (part.note || null),
+      edits.material ?? part.material,
+      edits.finish ?? part.finish,
+      edits.stock_size ?? part.stock_size,
+      part.job_part_id
+    );
+  };
+
   const handleCosts = async () => {
     try {
       const res = await apiFetch('/internal/job/calculatecost', {
@@ -176,33 +195,19 @@ export default function JobParts({ jobId, job, parts, setParts, stages, accessLe
 
   const renderEdit = (part) => (
     <div className="jp-edit">
-      <label>Rev<input type="text" defaultValue={part.rev} onChange={(e) => { part.newRev = e.target.value; recordEdit(part, 'rev', e.target.value); }} /></label>
-      <label>{QUOTE_DETAILS_LABEL}<input type="text" defaultValue={part.details} onChange={(e) => { part.newDetails = e.target.value; recordEdit(part, 'details', e.target.value); }} /></label>
-      <label>Material<input type="text" defaultValue={part.material} onChange={(e) => { part.newMaterial = e.target.value; recordEdit(part, 'material', e.target.value); }} /></label>
-      <label>Finish<input type="text" defaultValue={part.finish} onChange={(e) => { part.newFinish = e.target.value; recordEdit(part, 'finish', e.target.value); }} /></label>
-      <label>Stock size<input type="text" defaultValue={part.stock_size} onChange={(e) => { part.newStockSize = e.target.value; recordEdit(part, 'stock_size', e.target.value); }} /></label>
-      <label>Quantity<input type="number" min="1" defaultValue={part.quantity} onChange={(e) => { part.newQuantity = parseInt(e.target.value, 10); recordEdit(part, 'quantity', e.target.value); }} /></label>
+      <label>Rev<input type="text" defaultValue={part.rev} onChange={(e) => recordEdit(part, 'rev', e.target.value)} /></label>
+      <label>{QUOTE_DETAILS_LABEL}<input type="text" defaultValue={part.details} onChange={(e) => recordEdit(part, 'details', e.target.value)} /></label>
+      <label>Material<input type="text" defaultValue={part.material} onChange={(e) => recordEdit(part, 'material', e.target.value)} /></label>
+      <label>Finish<input type="text" defaultValue={part.finish} onChange={(e) => recordEdit(part, 'finish', e.target.value)} /></label>
+      <label>Stock size<input type="text" defaultValue={part.stock_size} onChange={(e) => recordEdit(part, 'stock_size', e.target.value)} /></label>
+      <label>Quantity<input type="number" min="1" defaultValue={part.quantity} onChange={(e) => recordEdit(part, 'quantity', e.target.value)} /></label>
       {accessLevel >= 2 && (
-        <label>Price<input type="number" step="0.01" defaultValue={part.price} onChange={(e) => { part.newPrice = parseFloat(e.target.value); recordEdit(part, 'price', e.target.value); }} /></label>
+        <label>Price<input type="number" step="0.01" defaultValue={part.price} onChange={(e) => recordEdit(part, 'price', e.target.value)} /></label>
       )}
       <label className="wide">{SHOP_NOTE_LABEL}
-        <textarea rows="3" defaultValue={part.note || ''} placeholder="Part note..." onChange={(e) => { part.newNote = e.target.value; recordEdit(part, 'note', e.target.value); }} />
+        <textarea rows="3" defaultValue={part.note || ''} placeholder="Part note..." onChange={(e) => recordEdit(part, 'note', e.target.value)} />
       </label>
-      <button
-        type="button"
-        onClick={() => handleUpdateJobPartJoin(
-          part.id,
-          part.newQuantity || part.quantity,
-          part.newPrice || part.price,
-          part.newRev || part.rev,
-          part.newDetails || part.details,
-          part.newNote !== undefined ? part.newNote : (part.note || null),
-          part.newMaterial !== undefined ? part.newMaterial : part.material,
-          part.newFinish !== undefined ? part.newFinish : part.finish,
-          part.newStockSize !== undefined ? part.newStockSize : part.stock_size,
-          part.job_part_id
-        )}
-      >
+      <button type="button" onClick={() => handleUpdateLine(part)}>
         Update
       </button>
     </div>

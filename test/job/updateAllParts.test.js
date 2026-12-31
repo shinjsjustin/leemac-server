@@ -12,6 +12,7 @@ require.cache[dbPath] = {
     exports: {
         execute: (...a) => db.execute(...a),
         query: (...a) => db.query(...a),
+        getConnection: (...a) => db.getConnection(...a),
     },
 };
 
@@ -27,7 +28,14 @@ function makeDb() {
         }
         return [{}];
     }
-    return { execute: run, query: run, calls };
+    const connection = {
+        execute: run,
+        beginTransaction: async () => {},
+        commit: async () => {},
+        rollback: async () => {},
+        release() {},
+    };
+    return { execute: run, query: run, getConnection: async () => connection, calls };
 }
 
 beforeEach(() => {

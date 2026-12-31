@@ -1,4 +1,5 @@
 const { normalizePrice } = require('./price');
+const { recalcJobTotals } = require('./jobTotals');
 
 const DEFAULT_PRICE = 1;
 const BAD_REQUEST = 400;
@@ -117,6 +118,7 @@ async function insertQuoteJob(connection, body) {
         jobPartIds.push(jobPartResult.insertId);
         partIds.push(partId);
     }
+    await recalcJobTotals(connection, jobId);
 
     return { id: jobId, job_number: jobNumber, job_part_ids: jobPartIds, part_ids: partIds };
 }

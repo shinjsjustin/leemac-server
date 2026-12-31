@@ -1,5 +1,6 @@
 const { normalizePrice } = require('./price');
 const { QuoteJobError, normaliseParts } = require('./quoteJob');
+const { recalcJobTotals, withJobTotals } = require('./jobTotals');
 
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
@@ -34,13 +35,22 @@ const toPrice = (value) => {
     }
 };
 
-async function resolvePartId(db, body, part) {
-    if (body.part_id) {
-        const [rows] = await db.execute(`SELECT id FROM part WHERE id = ?`, [body.part_id]);
-        if (rows.length === 0) throw new JobPartError('Part not found', NOT_FOUND);
-        return rows[0].id;
-    }
+// addDrawingPartToJob passes its own connection, which is already in a transaction.
+async function writeWithTotals(db, jobId, write) {
+    if (db.getConnection) return withJobTotals(db, jobId, write);
+    await db.execute(`SELECT id FROM job WHERE id = ? FOR UPDATE`, [jobId]);
+    const result = await write(db);
+    await recalcJobTotals(db, jobId);
+    return result;
+}
 
+async function findPartId(db, id) {
+    const [rows] = await db.execute(`SELECT id FROM part WHERE id = ?`, [id]);
+    if (rows.length === 0) throw new JobPartError('Part not found', NOT_FOUND);
+    return rows[0].id;
+}
+
+async function createPartId(db, part) {
     const [result] = await db.execute(
         `INSERT IGNORE INTO part (number, description) VALUES (?, ?)`,
         [part.partNumber, part.description]
@@ -67,12 +77,15 @@ async function addPartToJob(db, jobId, body) {
         throw e;
     }
 
-    const partId = await resolvePartId(db, input, part);
-    const [result] = await db.execute(
-        `INSERT INTO job_part (job_id, part_id, quantity, price, rev, material, finish, stock_size, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [jobId, partId, part.quantity, part.price, part.rev, part.material, part.finish, part.stockSize, part.details]
-    );
-    return { job_part_id: result.insertId, part_id: partId };
+    const linkedId = input.part_id ? await findPartId(db, input.part_id) : null;
+    return writeWithTotals(db, jobId, async (conn) => {
+        const partId = linkedId ?? await createPartId(conn, part);
+        const [result] = await conn.execute(
+            `INSERT INTO job_part (job_id, part_id, quantity, price, rev, material, finish, stock_size, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [jobId, partId, part.quantity, part.price, part.rev, part.material, part.finish, part.stockSize, part.details]
+        );
+        return { job_part_id: result.insertId, part_id: partId };
+    });
 }
 
 const UPDATE_FIELDS = {
@@ -101,10 +114,10 @@ async function updateJobPart(db, jobId, jobPartId, body) {
     );
     if (rows.length === 0) throw new JobPartError('Job part not found', NOT_FOUND);
 
-    await db.execute(
+    await writeWithTotals(db, jobId, (conn) => conn.execute(
         `UPDATE job_part SET ${sent.map((field) => `${field} = ?`).join(', ')} WHERE id = ? AND job_id = ?`,
         [...values, jobPartId, jobId]
-    );
+    ));
 }
 
 // Deletes the job_part and its star; the part and its files are kept.
@@ -116,18 +129,10 @@ async function removeJobPart(db, jobId, jobPartId) {
     if (rows.length === 0) throw new JobPartError('Job part not found', NOT_FOUND);
     if (rows[0].invoice_number) throw new JobPartError('Job is invoiced', CONFLICT);
 
-    const connection = await db.getConnection();
-    try {
-        await connection.beginTransaction();
-        await connection.execute(`DELETE FROM stars WHERE job_part_id = ?`, [jobPartId]);
-        await connection.execute(`DELETE FROM job_part WHERE id = ? AND job_id = ?`, [jobPartId, jobId]);
-        await connection.commit();
-    } catch (e) {
-        await connection.rollback();
-        throw e;
-    } finally {
-        connection.release();
-    }
+    await writeWithTotals(db, jobId, async (conn) => {
+        await conn.execute(`DELETE FROM stars WHERE job_part_id = ?`, [jobPartId]);
+        await conn.execute(`DELETE FROM job_part WHERE id = ? AND job_id = ?`, [jobPartId, jobId]);
+    });
 }
 
 module.exports = { JobPartError, addPartToJob, updateJobPart, removeJobPart };

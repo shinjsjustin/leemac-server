@@ -20,6 +20,9 @@ const PARTS = [
   { id: 11, job_part_id: 1, number: 'A-1', rev: 'B', description: 'Bracket', details: 'deburr', note: 'n1', material: '6061', finish: 'anodize', stock_size: '2x2', quantity: 4, price: 12.5 },
   { id: 12, job_part_id: 2, number: 'A-2', rev: 'A', description: 'Plate', details: '', note: '', material: '304', finish: '', stock_size: '', quantity: 2, price: 25 },
 ];
+// Fresh objects, as a reload from the server gives: editing writes onto the part objects.
+const PRISTINE_PARTS = JSON.stringify(PARTS);
+const freshParts = () => JSON.parse(PRISTINE_PARTS);
 const STAGES = [
   { job_part_id: 1, starred: true, status: 'running_machine_a', urgent: false, waiting: false, changed_at: '2026-10-29T08:00:00.000Z' },
   { job_part_id: 2, starred: false, status: null, urgent: false, waiting: false, changed_at: null },
@@ -135,6 +138,45 @@ test('Update all keeps failed edits and marks the failed part red', async () => 
   expect(button(c, 'Update all').disabled).toBe(false);
 });
 
+test('Update all reloads the job after a save, and not when the request fails', async () => {
+  const onJobChanged = jest.fn();
+  apiFetch.mockResolvedValueOnce(reply(500, { error: 'x' })).mockResolvedValue(reply(200, { saved: [1], failed: [] }));
+  const c = await mount({ onJobChanged });
+  await click(buttons(c, 'Edit part line')[0]);
+  await type(c.querySelector('input[type="number"][min="1"]'), '7');
+  await click(button(c, 'Update all'));
+  expect(onJobChanged).not.toHaveBeenCalled();
+  await click(button(c, 'Update all'));
+  expect(onJobChanged.mock.calls).toEqual([[]]);
+});
+
+test('a failed line still sends its typed values from Update after the job reloads', async () => {
+  apiFetch.mockResolvedValue(reply(200, { saved: [], failed: [{ job_part_id: 1, error: 'x' }] }));
+  const Reloading = () => {
+    const [parts, setParts] = useState(freshParts);
+    const reload = () => setParts(freshParts());
+    return <JobParts jobId={55} job={JOB} stages={STAGES} accessLevel={3} parts={parts} setParts={setParts} onStagesChanged={jest.fn()} onJobChanged={reload} />;
+  };
+  let c;
+  await act(async () => { c = render(<Reloading />).container; });
+  await click(buttons(c, 'Edit part line')[0]);
+  const [rev, details, material, finish, stock] = c.querySelectorAll('.jp-edit input[type="text"]');
+  await type(rev, 'C');
+  await type(details, '');
+  await type(material, '');
+  await type(finish, 'zinc');
+  await type(stock, '3x3');
+  await type(c.querySelector('input[type="number"][min="1"]'), '7');
+  await type(c.querySelector('input[step="0.01"]'), '20');
+  await type(c.querySelector('textarea'), 'typed');
+  await click(button(c, 'Update all'));
+  await click(buttons(c, 'Update').find((b) => b.textContent === 'Update'));
+  expect(apiFetch).toHaveBeenLastCalledWith('/internal/job/updatejobpartjoin', {
+    method: 'POST',
+    body: { jobId: 55, partId: 11, quantity: 7, price: 20, rev: 'C', details: 'deburr', note: 'typed', material: '', finish: 'zinc', stock_size: '3x3' },
+  });
+});
+
 test.each([[0], [1], [2]])('level %i has no editing controls but can open a part', async (level) => {
   const c = await mount({ accessLevel: level });
   ['Edit part line', 'Update all', '+ Add part', 'Calculate costs'].forEach((t) => expect(button(c, t)).toBeUndefined());
@@ -181,10 +223,12 @@ test('Open part navigates to /part/:id', async () => {
 
 test('Remove at level 3 deletes after confirm and drops the part; hidden below level 3', async () => {
   apiFetch.mockResolvedValue(reply(200, {}));
-  const c = await mount();
+  const onJobChanged = jest.fn();
+  const c = await mount({ onJobChanged });
   await click(buttons(c, 'Remove')[0]);
   expect(apiFetch).toHaveBeenCalledWith('/internal/job/jobpartremove', { method: 'DELETE', body: { jobId: 55, partId: 11 } });
   expect(latestParts.map((p) => p.number)).toEqual(['A-2']);
+  expect(onJobChanged.mock.calls).toEqual([[]]);
   document.body.innerHTML = '';
   const low = await mount({ accessLevel: 2 });
   expect(button(low, 'Remove')).toBeUndefined();
@@ -192,9 +236,11 @@ test('Remove at level 3 deletes after confirm and drops the part; hidden below l
 
 test('Remove keeps the part when the server refuses', async () => {
   apiFetch.mockResolvedValue(reply(500, { error: 'x' }));
-  const c = await mount();
+  const onJobChanged = jest.fn();
+  const c = await mount({ onJobChanged });
   await click(buttons(c, 'Remove')[0]);
   expect(latestParts).toHaveLength(2);
+  expect(onJobChanged).not.toHaveBeenCalled();
   expect(window.alert).toHaveBeenCalledWith('Failed to remove part.');
 });
 

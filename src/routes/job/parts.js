@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../../db/db');
 const { normalizePrice } = require('../../lib/price');
 const { JobPartError, updateJobPart } = require('../../lib/jobParts');
+const { withJobTotals } = require('../../lib/jobTotals');
 
 const PART_TEXT_FIELDS = ['material', 'finish', 'stock_size'];
 
@@ -24,10 +25,10 @@ router.post('/jobpartjoin', async (req, res) => {
     }
 
     try {
-        const [result] = await db.execute(
+        const [result] = await withJobTotals(db, jobId, (conn) => conn.execute(
             `INSERT INTO job_part (job_id, part_id, quantity, price, rev, details, material, finish, stock_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [jobId, partId, quantity, price, rev, details, ...PART_TEXT_FIELDS.map((f) => cleanText(req.body[f]))]
-        );
+        ));
         res.status(201).json({ id: result.insertId });
     } catch (e) {
         console.error(e);
@@ -58,10 +59,10 @@ router.post('/updatejobpartjoin', async (req, res) => {
         .join(', ');
 
     try {
-        await db.execute(
+        await withJobTotals(db, jobId, (conn) => conn.execute(
             `UPDATE job_part SET ${setFields} WHERE job_id = ? AND part_id = ?`,
             [quantity, price, rev, details, note ?? null, ...sentFields.map((f) => cleanText(req.body[f])), jobId, partId]
-        );
+        ));
         res.status(200).json({ message: 'Part details updated successfully' });
     } catch (e) {
         console.error(e);
@@ -107,10 +108,10 @@ router.delete('/jobpartremove', async (req, res) => {
     }
 
     try {
-        await db.execute(
+        await withJobTotals(db, jobId, (conn) => conn.execute(
             `DELETE FROM job_part WHERE job_id = ? AND part_id = ?`,
             [jobId, partId]
-        );
+        ));
         res.status(200).json({ message: 'Part removed from job successfully' });
     } catch (e) {
         console.error(e);
