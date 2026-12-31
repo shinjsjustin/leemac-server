@@ -69,6 +69,13 @@ for (const [name, b, f] of badInputs) {
     });
 }
 
+test('locks the job row before any other read in the transaction', async () => {
+    const db = newPartDb();
+    await addDrawingPartToJob(db, 3, body(), files());
+    const begin = db.calls.findIndex((c) => c.tx === 'beginTransaction');
+    assert.deepStrictEqual(db.calls[begin + 1], { sql: 'SELECT id FROM job WHERE id = ? FOR UPDATE', params: [3] });
+});
+
 test('accepts .stp and uppercase .PDF', async () => {
     const db = newPartDb();
     await addDrawingPartToJob(db, 3, body(), { drawing: [file('D.PDF')], step: [file('m.stp')] });

@@ -36,6 +36,8 @@ async function addDrawingPartToJob(db, jobId, body, files) {
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
+        // Must precede any plain read, which would fix the transaction's snapshot before the lock wait.
+        await connection.execute(`SELECT id FROM job WHERE id = ? FOR UPDATE`, [jobId]);
         const [existing] = await connection.execute(`SELECT id FROM part WHERE number = ?`, [partNumber]);
         const { job_part_id, part_id } = await addPartToJob(connection, jobId, {
             part_number: partNumber,
