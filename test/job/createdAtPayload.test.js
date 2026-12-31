@@ -8,7 +8,7 @@ const calls = [];
 const db = {
     execute: async (sql, params) => {
         calls.push({ sql, params });
-        return /SELECT job_number/.test(sql) ? [[]] : [{ affectedRows: 1 }];
+        return /^\s*SELECT/.test(sql) ? [[]] : [{ affectedRows: 1 }];
     },
 };
 db.getConnection = async () => ({

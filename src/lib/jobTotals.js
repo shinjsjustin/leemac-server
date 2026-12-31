@@ -36,4 +36,25 @@ function withJobTotals(db, jobId, write) {
     });
 }
 
-module.exports = { computeTotals, recalcJobTotals, withJobTotals };
+const TAX_INPUTS_SQL = 'SELECT tax, tax_percent, invoice_number FROM job WHERE id = ? FOR UPDATE';
+
+const isBlank = (value) => String(value ?? '').trim() === '';
+
+// The job screens resend tax and invoice number on every save, so only a real change may
+// replace a stored total.
+function withTaxTotals(db, jobId, write) {
+    return withTransaction(db, async (conn) => {
+        const [[before]] = await conn.execute(TAX_INPUTS_SQL, [jobId]);
+        const result = await write(conn);
+        if (!before) return result;
+
+        const [[after]] = await conn.execute(TAX_INPUTS_SQL, [jobId]);
+        const isTaxChanged = ['tax', 'tax_percent']
+            .some((column) => toHundredths(before[column] ?? 0) !== toHundredths(after[column] ?? 0));
+        const isNumbered = isBlank(before.invoice_number) && !isBlank(after.invoice_number);
+        if (isTaxChanged || isNumbered) await recalcJobTotals(conn, jobId);
+        return result;
+    });
+}
+
+module.exports = { computeTotals, recalcJobTotals, withJobTotals, withTaxTotals };

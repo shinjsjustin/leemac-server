@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { computeTotals, recalcJobTotals, withJobTotals } = require('../../src/lib/jobTotals');
+const { computeTotals, recalcJobTotals, withJobTotals, withTaxTotals } = require('../../src/lib/jobTotals');
 const { makeShopDb } = require('../helpers/shopSqliteDb');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
 
@@ -132,4 +132,46 @@ test('withJobTotals rolls back the write when saving the totals fails', async ()
     );
 
     assert.strictEqual(db.sqlite.prepare('SELECT COUNT(*) AS n FROM job_part').get().n, 3);
+});
+
+const STORED = { subtotal: 1, total_cost: 1 };
+const RECALCULATED = { subtotal: 23.8, total_cost: 26.18 };
+
+for (const [name, before, set, expected] of [
+    ['numbers a job whose invoice number was spaces', { number: '  ' }, "invoice_number = '12'", RECALCULATED],
+    ['renumbers a numbered job', { number: '11' }, "invoice_number = '12'", STORED],
+    ['blanks an invoice number', { number: '11' }, 'invoice_number = NULL', STORED],
+    ['turns a null flat tax into zero', {}, 'tax = 0', STORED],
+    ['adds one cent of flat tax', {}, 'tax = 0.01', { subtotal: 23.8, total_cost: 23.81 }],
+]) {
+    test(`withTaxTotals ${expected === STORED ? 'keeps' : 'recalculates'} totals when the write ${name}`, async () => {
+        const db = seedDb();
+        db.sqlite.prepare('UPDATE job SET invoice_number = ? WHERE id = ?').run(before.number ?? null, JOB_ID);
+
+        await withTaxTotals(db, JOB_ID, (conn) => conn.execute(`UPDATE job SET ${set} WHERE id = ?`, [JOB_ID]));
+
+        const { subtotal, total_cost } = readJob(db);
+        assert.deepStrictEqual({ subtotal, total_cost }, expected);
+    });
+}
+
+test('withTaxTotals locks the job before writing and returns what the write returned', async () => {
+    const db = makeFakeTxDb([{ match: /^SELECT tax/, rows: [{ tax: '5.00', tax_percent: '10.00', invoice_number: '12' }] }]);
+
+    const result = await withTaxTotals(db, JOB_ID, async (conn) => {
+        await conn.execute('UPDATE job SET attention = ? WHERE id = ?', ['Bo', JOB_ID]);
+        return 'written';
+    });
+
+    assert.strictEqual(result, 'written');
+    assert.deepStrictEqual(db.calls.map((call) => call.tx || call.sql.split(' ')[0]),
+        ['beginTransaction', 'SELECT', 'UPDATE', 'SELECT', 'commit', 'release']);
+    assert.match(db.calls[1].sql, /FOR UPDATE$/);
+});
+
+test('withTaxTotals returns the write result without recalculating for an unknown job', async () => {
+    const db = makeFakeTxDb();
+
+    assert.strictEqual(await withTaxTotals(db, 99, async () => 'written'), 'written');
+    assert.strictEqual(db.calls.some((call) => /^UPDATE/.test(call.sql)), false);
 });

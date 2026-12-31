@@ -125,6 +125,45 @@ const levelOneBody = (patch) => {
     return body;
 };
 
+const payNumberedJob = () => db.sqlite.exec(`UPDATE job SET invoice_number = '12', invoice_status = 'paid' WHERE id = 1`);
+
+test('updatedetails changing only the attention leaves a paid job totals', async () => {
+    payNumberedJob();
+    assert.strictEqual((await post('updatedetails', modalBody({ invoiceNumber: '12', attention: 'Bo' }))).status, 200);
+    assert.deepStrictEqual(totals(), STALE);
+});
+
+test('updatedetails sending a zero tax over a blank one leaves a paid job totals', async () => {
+    payNumberedJob();
+    assert.strictEqual((await post('updatedetails', modalBody({ invoiceNumber: '12', tax: '0' }))).status, 200);
+    assert.deepStrictEqual(totals(), STALE);
+});
+
+test('updatepo changing only the PO number leaves a paid job totals', async () => {
+    payNumberedJob();
+    assert.strictEqual((await post('updatepo', poBody({ poNum: 'PO2' }))).status, 200);
+    assert.deepStrictEqual(totals(), STALE);
+});
+
+for (const [name, path, body, expected] of [
+    ['updatedetails changing the tax', 'updatedetails', modalBody({ invoiceNumber: '12', tax: '3' }), 28],
+    ['updatedetails changing the tax percent', 'updatedetails', modalBody({ invoiceNumber: '12', taxPercent: '8' }), 27],
+    ['updatedetails clearing the tax percent', 'updatedetails', modalBody({ invoiceNumber: '12', taxPercent: '' }), 25],
+    ['updatepo changing the tax', 'updatepo', poBody({ tax: '4.50' }), 29.5],
+    ['updatepo changing the tax percent', 'updatepo', poBody({ taxPercent: '8' }), 27],
+]) {
+    test(`${name} on a paid job stores parts plus tax`, async () => {
+        payNumberedJob();
+        assert.strictEqual((await post(path, body)).status, 200);
+        assert.deepStrictEqual(totals(), { subtotal: 25, total_cost: expected });
+    });
+}
+
+test('updatedetails answers 404 for an unknown job', async () => {
+    assert.deepStrictEqual(await post('updatedetails', modalBody({ jobId: 99, invoiceNumber: '12' })),
+        { status: 404, json: { error: 'Job not found' } });
+});
+
 test('updatepo saving a tax percent stores parts plus tax', async () => {
     assert.strictEqual((await post('updatepo', poBody({ taxPercent: '8' }))).status, 200);
     assert.deepStrictEqual(totals(), { subtotal: 25, total_cost: 27 });

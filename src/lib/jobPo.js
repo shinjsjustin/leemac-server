@@ -1,4 +1,4 @@
-const { withJobTotals } = require('./jobTotals');
+const { withTaxTotals } = require('./jobTotals');
 
 const PO_NUMBER_MAX = 50;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,7 +60,7 @@ async function updateJobPo(db, jobId, fields, { onlyPresent = false } = {}) {
     if (columns.includes('po_number') && fields.po_number) sets.push(...NO_BID_CLEAR);
     const sql = `UPDATE job SET ${sets.join(', ')} WHERE id = ?`;
     const write = (conn) => conn.execute(sql, [...columns.map((c) => fields[c]), jobId]);
-    if (columns.includes('tax') || columns.includes('tax_percent')) await withJobTotals(db, jobId, write);
+    if (columns.includes('tax') || columns.includes('tax_percent')) await withTaxTotals(db, jobId, write);
     else await write(db);
 }
 

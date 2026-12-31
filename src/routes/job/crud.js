@@ -3,7 +3,7 @@ const router = express.Router();
 const db = require('../../db/db');
 const { createQuoteJob, QuoteJobError } = require('../../lib/quoteJob');
 const { NO_BID_CLEAR, updateJobPo } = require('../../lib/jobPo');
-const { withJobTotals } = require('../../lib/jobTotals');
+const { withTaxTotals } = require('../../lib/jobTotals');
 const { loadJobSummary } = require('../../lib/jobSummary');
 const { invoiceNumberOwner, isDuplicateInvoice } = require('../../lib/invoiceNumbers');
 
@@ -128,7 +128,7 @@ router.post('/updatedetails', async (req, res) => {
         }
         const write = (conn) => conn.execute(`UPDATE job SET ${setClauses.join(', ')} WHERE id = ?`, params);
         const changesTotals = req.body.tax !== undefined || req.body.taxPercent !== undefined || invoiceNumber !== '';
-        const [result] = changesTotals ? await withJobTotals(db, jobId, write) : await write(db);
+        const [result] = changesTotals ? await withTaxTotals(db, jobId, write) : await write(db);
         if (result.affectedRows === 0) {
             return res.status(404).json({ error: 'Job not found' });
         }

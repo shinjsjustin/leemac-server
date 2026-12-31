@@ -44,7 +44,7 @@ test('updatedetails answers 409 naming the other job and runs no UPDATE', () =>
     }));
 
 test('updatedetails saves the trimmed invoice number when free', () =>
-    withApp(async (sql) => (/SELECT job_number/.test(sql) ? [[]] : [{ affectedRows: 1 }]), async (post) => {
+    withApp(async (sql) => (/^\s*SELECT/.test(sql) ? [[]] : [{ affectedRows: 1 }]), async (post) => {
         assert.strictEqual((await post('/updatedetails', { jobId: 3, invoiceNumber: ' 7 ' })).status, 200);
         assert.deepStrictEqual(calls[0].params, ['7', 3]);
         assert.deepStrictEqual(writes()[0].params, ['7', 3]);
