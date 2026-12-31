@@ -18,7 +18,7 @@ const SCHEMA = `
 CREATE TABLE financial_period (id INTEGER PRIMARY KEY, lable TEXT, start_date TEXT, end_date TEXT);
 CREATE TABLE company (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE job (id INTEGER PRIMARY KEY, job_number TEXT, company_id INTEGER, invoice_number TEXT,
-    invoice_date TEXT, subtotal REAL, tax REAL, total_cost REAL, invoice_status TEXT, paid_date TEXT);
+    invoice_date TEXT, subtotal REAL, tax REAL, tax_percent REAL, total_cost REAL, invoice_status TEXT, paid_date TEXT);
 CREATE TABLE job_period (id INTEGER PRIMARY KEY, job_id INTEGER, financial_period_id INTEGER);
 CREATE TABLE part (id INTEGER PRIMARY KEY, number TEXT, description TEXT);
 CREATE TABLE job_part (id INTEGER PRIMARY KEY, job_id INTEGER, part_id INTEGER, quantity INTEGER, price REAL);
@@ -28,7 +28,9 @@ CREATE TABLE expense_job (id INTEGER PRIMARY KEY, expense_id INTEGER, job_id INT
 CREATE TABLE expense_financial_period (id INTEGER PRIMARY KEY, expense_id INTEGER, financial_period_id INTEGER);
 INSERT INTO financial_period VALUES (7, 'Q4 2026', '2026-10-01', '2026-12-31');
 INSERT INTO company VALUES (1, 'Acme');
-INSERT INTO job VALUES (1, 'J1', 1, 'INV-1', '2026-10-20', 100.10, 8.00, 108.10, 'waiting', NULL);
+INSERT INTO job (id, job_number, company_id, invoice_number, invoice_date, subtotal, tax, total_cost,
+    invoice_status, paid_date) VALUES
+ (1, 'J1', 1, 'INV-1', '2026-10-20', 100.10, 8.00, 108.10, 'waiting', NULL);
 INSERT INTO job_period (job_id, financial_period_id) VALUES (1, 7);
 INSERT INTO expense VALUES (1, 'Saw', 'ToolCo', 900, '2026-11-05', 'Material', NULL);
 INSERT INTO expense_financial_period (expense_id, financial_period_id) VALUES (1, 7);

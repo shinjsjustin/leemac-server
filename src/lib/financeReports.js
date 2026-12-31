@@ -1,4 +1,6 @@
 // One data builder per finance report; PDF and .xlsx both render from these rows.
+const { computeTotals } = require('./jobTotals');
+
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const BUCKETS = [
@@ -20,6 +22,7 @@ class ReportError extends Error {
 
 const cents = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const money = (v) => cents(Number(v || 0));
+const toCents = (n) => Math.round(n * 100);
 const dateText = (d) => (d instanceof Date ? d.toISOString() : String(d || '')).slice(0, 10);
 
 function isRealDate(text) {
@@ -118,26 +121,37 @@ async function buildReceivables(db, { filter, asOf }) {
         asOf, clients, totals };
 }
 
+// Old rows hold rounded, stale or NULL totals; subtotal + tax must still equal total.
+function ledgerAmounts(job, parts) {
+    const partsSum = parts.reduce((sum, p) => sum + toCents(p.price) * p.quantity, 0) / 100;
+    if (job.total_cost === null) {
+        const { subtotal, tax, total_cost } = computeTotals(partsSum, job);
+        return { subtotal, tax, total: total_cost };
+    }
+    const total = money(job.total_cost);
+    const tax = Math.min(computeTotals(job.subtotal ?? partsSum, job).tax, total);
+    return { subtotal: cents(total - tax), tax, total };
+}
+
 async function buildLedger(db, { filter }) {
     const f = jobFilterSql(filter);
     const [jobs] = await db.execute(
-        `SELECT j.id, j.job_number, j.invoice_number, j.invoice_date, j.subtotal, j.tax, j.total_cost,
-                j.invoice_status, j.paid_date, c.name AS company_name
+        `SELECT j.id, j.job_number, j.invoice_number, j.invoice_date, j.subtotal, j.tax, j.tax_percent,
+                j.total_cost, j.invoice_status, j.paid_date, c.name AS company_name
          FROM job j JOIN company c ON c.id = j.company_id
          WHERE ${INVOICED_SQL}${f.sql}
          ORDER BY j.invoice_date, j.invoice_number, j.id`, f.params);
-    const totals = { subtotal: 0, tax: 0, total: 0 };
+    const parts = await partsByJob(db, jobs.map((j) => j.id));
+    const totalCents = { subtotal: 0, tax: 0, total: 0 };
     const rows = jobs.map((j) => {
-        const row = { jobNumber: j.job_number, client: j.company_name, invoiceNumber: j.invoice_number,
-            invoiceDate: dateText(j.invoice_date), subtotal: money(j.subtotal), tax: money(j.tax),
-            total: money(j.total_cost), status: j.invoice_status, paidDate: dateText(j.paid_date) };
-        totals.subtotal += row.subtotal;
-        totals.tax += row.tax;
-        totals.total += row.total;
-        return row;
+        const amounts = ledgerAmounts(j, parts.get(j.id) || []);
+        for (const k of Object.keys(totalCents)) totalCents[k] += toCents(amounts[k]);
+        return { jobNumber: j.job_number, client: j.company_name, invoiceNumber: j.invoice_number,
+            invoiceDate: dateText(j.invoice_date), ...amounts, status: j.invoice_status,
+            paidDate: dateText(j.paid_date) };
     });
     return { title: 'Invoice Ledger', rangeLabel: filter.rangeLabel, rows,
-        totals: { subtotal: cents(totals.subtotal), tax: cents(totals.tax), total: cents(totals.total) } };
+        totals: Object.fromEntries(Object.entries(totalCents).map(([k, v]) => [k, v / 100])) };
 }
 
 // Same dual-path linking as the Expenses tab; UNION counts each expense once.

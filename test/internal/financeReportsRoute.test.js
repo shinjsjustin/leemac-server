@@ -10,7 +10,7 @@ const SCHEMA = `
 CREATE TABLE financial_period (id INTEGER PRIMARY KEY, lable TEXT, start_date TEXT, end_date TEXT);
 CREATE TABLE company (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE job (id INTEGER PRIMARY KEY, job_number TEXT, company_id INTEGER, invoice_number TEXT,
-    invoice_date TEXT, subtotal REAL, tax REAL, total_cost REAL, invoice_status TEXT, paid_date TEXT);
+    invoice_date TEXT, subtotal REAL, tax REAL, tax_percent REAL, total_cost REAL, invoice_status TEXT, paid_date TEXT);
 CREATE TABLE job_period (id INTEGER PRIMARY KEY, job_id INTEGER, financial_period_id INTEGER);
 CREATE TABLE part (id INTEGER PRIMARY KEY, number TEXT, description TEXT);
 CREATE TABLE job_part (id INTEGER PRIMARY KEY, job_id INTEGER, part_id INTEGER, quantity INTEGER, price REAL);
@@ -18,12 +18,16 @@ CREATE TABLE expense (id INTEGER PRIMARY KEY, description TEXT, vendor TEXT, amo
     expense_date TEXT, category TEXT, file_id INTEGER);
 CREATE TABLE expense_job (id INTEGER PRIMARY KEY, expense_id INTEGER, job_id INTEGER);
 CREATE TABLE expense_financial_period (id INTEGER PRIMARY KEY, expense_id INTEGER, financial_period_id INTEGER);
-INSERT INTO financial_period VALUES (7, 'Q4 2026', '2026-10-01', '2026-12-31');
+INSERT INTO financial_period VALUES (7, 'Q4 2026', '2026-10-01', '2026-12-31'), (9, 'Q1 2026', '2026-01-01', '2026-03-31');
 INSERT INTO company VALUES (1, 'Acme');
-INSERT INTO job VALUES
+INSERT INTO job (id, job_number, company_id, invoice_number, invoice_date, subtotal, tax, total_cost,
+    invoice_status, paid_date) VALUES
  (1, 'J1', 1, 'INV-1', '2026-10-20', 100.10, 8.00, 108.10, 'waiting', NULL),
  (2, 'J2', 1, 'INV-2', '2026-11-01', 40.01, 0, 40.01, 'waiting', NULL);
 INSERT INTO job_period (job_id, financial_period_id) VALUES (1, 7), (2, 7);
+INSERT INTO job (id, job_number, company_id, invoice_number, invoice_date, subtotal, tax, tax_percent, total_cost,
+    invoice_status) VALUES (3, 'J3', 1, 'INV-3', '2026-02-10', 23250, 0, 10.25, 25633.13, 'paid');
+INSERT INTO job_period (job_id, financial_period_id) VALUES (3, 9);
 INSERT INTO expense VALUES (1, 'Saw', 'ToolCo', 900, '2026-11-05', 'Material', NULL);
 INSERT INTO expense_financial_period (expense_id, financial_period_id) VALUES (1, 7);
 `;
@@ -104,6 +108,17 @@ test('ledger xlsx total equals the total in the PDF HTML', async () => {
     assert.strictEqual(total, '148.11');
     const pdf = await fetchReport('/ledger.pdf?periodId=7');
     assert.ok(pdf.captured[0].html.includes('$148.11'));
+});
+
+test('ledger shows the percent tax in the PDF HTML and the xlsx cells', async () => {
+    const xlsx = await fetchReport('/ledger.xlsx?periodId=9');
+    const sheet = readZip(xlsx.body)['xl/worksheets/sheet1.xml'];
+    assert.deepStrictEqual(['E', 'F', 'G'].map((column) => lastNumberIn(sheet, column)),
+        ['23250', '2383.13', '25633.13']);
+    const { captured } = await fetchReport('/ledger.pdf?periodId=9');
+    for (const amount of ['$23,250.00', '$2,383.13', '$25,633.13']) {
+        assert.ok(captured[0].html.includes(amount), amount);
+    }
 });
 
 test('expenses by date range names the file after the range and totals match', async () => {

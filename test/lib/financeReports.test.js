@@ -9,7 +9,7 @@ const SCHEMA = `
 CREATE TABLE financial_period (id INTEGER PRIMARY KEY, lable TEXT, start_date TEXT, end_date TEXT);
 CREATE TABLE company (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE job (id INTEGER PRIMARY KEY, job_number TEXT, company_id INTEGER, invoice_number TEXT,
-    invoice_date TEXT, subtotal REAL, tax REAL, total_cost REAL, invoice_status TEXT, paid_date TEXT);
+    invoice_date TEXT, subtotal REAL, tax REAL, tax_percent REAL, total_cost REAL, invoice_status TEXT, paid_date TEXT);
 CREATE TABLE job_period (id INTEGER PRIMARY KEY, job_id INTEGER, financial_period_id INTEGER);
 CREATE TABLE part (id INTEGER PRIMARY KEY, number TEXT, description TEXT);
 CREATE TABLE job_part (id INTEGER PRIMARY KEY, job_id INTEGER, part_id INTEGER, quantity INTEGER, price REAL);
@@ -21,7 +21,8 @@ CREATE TABLE expense_financial_period (id INTEGER PRIMARY KEY, expense_id INTEGE
 INSERT INTO financial_period VALUES (7, 'Q3 2026', '2026-07-01', '2026-09-30'), (8, 'Q4 2026', '2026-10-01', '2026-12-31');
 INSERT INTO company VALUES (1, 'Acme'), (2, 'Beta');
 INSERT INTO part VALUES (1, 'P-1', 'Bracket'), (2, 'P-2', 'Plate');
-INSERT INTO job VALUES
+INSERT INTO job (id, job_number, company_id, invoice_number, invoice_date, subtotal, tax, total_cost,
+    invoice_status, paid_date) VALUES
  (1, 'J1', 1, 'INV-1', '2026-10-20', 100.10, 8.00, 108.10, 'waiting', NULL),
  (2, 'J2', 1, 'INV-2', '2026-09-01', 200.20, 0, 200.20, 'waiting', NULL),
  (3, 'J3', 2, 'INV-3', '2026-07-01', 50, 4, 54, 'waiting', NULL),
@@ -41,9 +42,9 @@ INSERT INTO expense_job (expense_id, job_id) VALUES (1, 2), (1, 5);
 INSERT INTO expense_financial_period (expense_id, financial_period_id) VALUES (1, 7), (2, 7), (3, 8);
 `;
 
-function makeDb() {
+function makeDb(extraSql = '') {
     const sqlite = new DatabaseSync(':memory:');
-    sqlite.exec(SCHEMA);
+    sqlite.exec(SCHEMA + extraSql);
     return {
         async execute(sql, params = []) {
             return [sqlite.prepare(sql).all(...params).map((r) => ({ ...r }))];
@@ -160,3 +161,45 @@ test('Date values from mysql2 read as YYYY-MM-DD', async () => {
     assert.strictEqual(l.rows[0].invoiceDate, '2026-10-20');
     assert.strictEqual(l.rows[0].paidDate, '2026-10-25');
 });
+
+// One invoiced job (id 20) dated 2025, outside the other fixtures.
+async function ledgerFor({ subtotal, tax, taxPercent, total }, parts = []) {
+    const inserts = parts.map(([quantity, price]) =>
+        `INSERT INTO job_part (job_id, part_id, quantity, price) VALUES (20, 1, ${quantity}, ${price});`);
+    const db = makeDb(`
+        INSERT INTO job (id, job_number, company_id, invoice_number, invoice_date, subtotal, tax, tax_percent,
+            total_cost, invoice_status) VALUES
+            (20, 'J20', 1, 'INV-20', '2025-01-15', ${subtotal}, ${tax}, ${taxPercent}, ${total}, 'paid');
+        ${inserts.join('\n')}`);
+    return buildLedger(db, { filter: { from: '2025-01-01', to: '2025-12-31', rangeLabel: '2025' } });
+}
+
+const figures = ({ subtotal, tax, total }) => ({ subtotal, tax, total });
+
+const LEDGER_TAX_CASES = [
+    ['shows the percent tax of a percent-taxed job',
+        { subtotal: 23250, tax: 0, taxPercent: 10.25, total: 25633.13 }, [],
+        { subtotal: 23250, tax: 2383.13, total: 25633.13 }],
+    ['keeps a rounded stored total and shows subtotal as total minus tax',
+        { subtotal: 100.4, tax: 'NULL', taxPercent: 10, total: 110 }, [],
+        { subtotal: 99.96, tax: 10.04, total: 110 }],
+    ['never shows more tax than a stale stored total',
+        { subtotal: 100, tax: 0, taxPercent: 10, total: 5 }, [],
+        { subtotal: 0, tax: 5, total: 5 }],
+    ['works out a NULL total from the parts, not the stored subtotal',
+        { subtotal: 999, tax: 0, taxPercent: 10, total: 'NULL' }, [[2, 50.05], [1, 0.2]],
+        { subtotal: 100.3, tax: 10.03, total: 110.33 }],
+    ['adds a flat tax to the parts for a NULL total',
+        { subtotal: 'NULL', tax: 2, taxPercent: 10, total: 'NULL' }, [[1, 10]],
+        { subtotal: 10, tax: 2, total: 12 }],
+    ['taxes the parts sum when only the subtotal is NULL',
+        { subtotal: 'NULL', tax: 0, taxPercent: 5, total: 215 }, [[2, 100]],
+        { subtotal: 205, tax: 10, total: 215 }],
+];
+for (const [name, job, parts, expected] of LEDGER_TAX_CASES) {
+    test(`ledger ${name}`, async () => {
+        const l = await ledgerFor(job, parts);
+        assert.deepStrictEqual(figures(l.rows[0]), expected);
+        assert.deepStrictEqual(l.totals, expected);
+    });
+}
