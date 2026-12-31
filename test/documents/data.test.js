@@ -13,7 +13,7 @@ const job = (overrides = {}) => ({
     attention: 'Bob',
     po_number: 'PO-9',
     invoice_number: '10796',
-    created_at: new Date(2026, 0, 5),
+    created_at: new Date(2026, 0, 5, 12),
     po_date: new Date(2026, 0, 6),
     due_date: new Date(2026, 11, 25),
     invoice_date: new Date(2026, 1, 3),

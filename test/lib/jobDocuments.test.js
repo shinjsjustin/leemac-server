@@ -28,19 +28,19 @@ function stubDb({ jobRows = [job], parts = [], files = [], saved = [], next = 8,
     };
 }
 
-const now = () => new Date(2026, 0, 2, 3, 4, 5);
+const now = () => new Date(2026, 0, 2, 12, 4, 5);
 
 test('saves a rendered pdf named Label-jobNumber-stamp-site.pdf and returns its id', async () => {
     const db = stubDb();
     const rendered = [];
     const renderPdf = async (html, opts) => { rendered.push({ html, opts }); return Buffer.from('PDF'); };
     const result = await makeDocument(db, 7, 'shipping', { renderPdf, now });
-    assert.deepEqual(result, { type: 'shipping', fileId: 99, filename: 'Shipping-J42-20260102-030405-site.pdf' });
+    assert.deepEqual(result, { type: 'shipping', fileId: 99, filename: 'Shipping-J42-20260102-120405-site.pdf' });
     assert.equal(rendered.length, 1);
     assert.deepEqual(rendered[0].opts, { size: '4x6' });
     assert.match(rendered[0].html, /<html/i);
     const insert = db.calls.find((c) => /INSERT/.test(c.sql));
-    assert.deepEqual(insert.params.slice(0, 3), ['Shipping-J42-20260102-030405-site.pdf', 'application/pdf', 3]);
+    assert.deepEqual(insert.params.slice(0, 3), ['Shipping-J42-20260102-120405-site.pdf', 'application/pdf', 3]);
     assert.equal(insert.params[4], 7);
 });
 
@@ -155,7 +155,7 @@ test('saveDocument renders the form, stores the pdf, upserts and returns the sav
     assert.match(rendered[0].html, /Snap Co/);
     assert.deepEqual(rendered[0].opts, { size: 'letter' });
     const file = db.calls.find((c) => /INSERT INTO uploaded_files/.test(c.sql));
-    assert.equal(file.params[0], 'Quote-J42-20260102-030405-site.pdf');
+    assert.equal(file.params[0], 'Quote-J42-20260102-120405-site.pdf');
     const up = db.calls.find((c) => /INSERT INTO job_document/.test(c.sql));
     assert.match(up.sql, /ON DUPLICATE KEY UPDATE/);
     assert.equal(up.params.includes(JSON.stringify(snapFields)), true);

@@ -15,7 +15,7 @@ const build = (jobOverrides = {}, parts) => documentData({
         attention: 'Bob',
         po_number: 'PO-9',
         invoice_number: '',
-        created_at: new Date(2026, 0, 5),
+        created_at: new Date(2026, 0, 5, 12),
         po_date: new Date(2026, 0, 6),
         due_date: new Date(2026, 11, 25),
         tax_code: 1,

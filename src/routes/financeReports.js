@@ -1,5 +1,6 @@
 const express = require('express');
 const sharedDb = require('../db/db');
+const { businessDay, businessStamp } = require('../lib/businessDay');
 const { ReportError, parseReportFilter, buildReceivables, buildLedger, buildExpenses } = require('../lib/financeReports');
 const { receivablesHtml, ledgerHtml, expensesHtml } = require('../lib/financeReportHtml');
 const { reportSheets } = require('../lib/financeReportXlsx');
@@ -15,9 +16,6 @@ const FORMATS = {
     xlsx: { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
 };
 
-const pad = (n) => String(n).padStart(2, '0');
-const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const stampText = (d) => `${isoDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fileSafe = (text) => text.replace(/[^A-Za-z0-9.]+/g, '-').replace(/^-|-$/g, '');
 
 // Resolved at call time so requiring this module never loads puppeteer.
@@ -44,10 +42,10 @@ function createFinanceReportsRouter({ db, renderPdf: render, now = () => new Dat
             if (!Object.hasOwn(FORMATS, format)) throw new ReportError(400, `Unknown format: ${format}`);
             const spec = REPORTS[report];
             const filter = spec.filterOptional && !hasFilterQuery(req.query) ? null : await parseReportFilter(db, req.query);
-            const data = await spec.build(db, { filter, asOf: isoDate(now()) });
+            const data = await spec.build(db, { filter, asOf: businessDay(now()) });
             const body = format === 'xlsx'
                 ? buildXlsx(reportSheets(report, data))
-                : await renderPdf(render, spec.html(data, { generatedAt: stampText(now()) }));
+                : await renderPdf(render, spec.html(data, { generatedAt: businessStamp(now()) }));
             res.status(200)
                 .set('Content-Type', FORMATS[format].type)
                 .set('Content-Disposition', `attachment; filename="leemac-${report}-${fileSafe(data.rangeLabel)}.${format}"`)

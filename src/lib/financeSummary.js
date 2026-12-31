@@ -1,3 +1,5 @@
+const { businessDay } = require('./businessDay');
+
 const OVER_DUE_DAYS = 30;
 const MONTHS_PER_QUARTER = 3;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -44,7 +46,7 @@ async function getQuarterSummary(db, periodId, now = new Date()) {
 
     const paid = { count: 0, total: 0 };
     const waiting = { count: 0, total: 0, over_30: 0 };
-    const cutoff = dateText(new Date(now.getTime() - OVER_DUE_DAYS * MS_PER_DAY));
+    const cutoff = dateText(new Date(Date.parse(businessDay(now)) - OVER_DUE_DAYS * MS_PER_DAY));
     for (const job of jobs) {
         const amount = Number(job.total_cost || 0);
         const bucket = job.invoice_status === 'paid' ? paid : waiting;

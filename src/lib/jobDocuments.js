@@ -1,5 +1,6 @@
+const { businessDay } = require('./businessDay');
 const { DOCUMENT_TYPES, renderDocumentHtml } = require('./documents');
-const { formFromSummary, dataFromForm, formatDate } = require('./documents/data');
+const { formFromSummary, dataFromForm, formatInstant } = require('./documents/data');
 const { nextInvoiceNumber, invoiceNumberOwner, isDuplicateInvoice } = require('./invoiceNumbers');
 const { loadJobSummary } = require('./jobSummary');
 const { insertJobFiles } = require('./jobFiles');
@@ -52,7 +53,7 @@ function adjustSnapshot(type, summary, row) {
     if (!adjusted.leadtime) adjusted.leadtime = formFromSummary(summary).fields.leadtime;
     const clicked = summary.job.invoice_clicked_at;
     if (GATED_TYPES.includes(type) && new Date(row.saved_at) < new Date(clicked)) {
-        adjusted.dates = { ...fields.dates, ship: formatDate(clicked) };
+        adjusted.dates = { ...fields.dates, ship: formatInstant(clicked) };
     }
     return adjusted;
 }
@@ -118,13 +119,11 @@ async function withInvoiceNumber(db, jobId, summary, fields) {
     return { ...fields, invoiceNumber: number };
 }
 
-const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
 async function writeInvoiceToJob(db, jobId, number, now) {
     try {
         await db.execute(
             `UPDATE job SET invoice_number = ?, invoice_date = COALESCE(invoice_date, ?) WHERE id = ?`,
-            [number, isoDate(now()), jobId]
+            [number, businessDay(now()), jobId]
         );
     } catch (err) {
         if (isDuplicateInvoice(err)) throw new DocumentError(409, `Invoice number ${number} is already in use`);
@@ -142,7 +141,7 @@ function assertSaveBody(body) {
 
 // A blank invoice date means "today", so the PDF and snapshot match the date the job row gets.
 const withInvoiceDate = (fields, now) =>
-    fields.dates?.invoice ? fields : { ...fields, dates: { ...fields.dates, invoice: formatDate(now()) } };
+    fields.dates?.invoice ? fields : { ...fields, dates: { ...fields.dates, invoice: formatInstant(now()) } };
 
 async function saveDocument(db, jobId, type, body, user, { renderPdf = defaultRenderPdf, now = () => new Date() } = {}) {
     assertSaveBody(body);
