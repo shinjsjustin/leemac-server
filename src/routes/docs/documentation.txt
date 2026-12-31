@@ -343,6 +343,14 @@ Route mounting (server.js):
          Create a new job with job number, company ID, and attention field.
          Affects: job
 
+  POST   /api/internal/job/createquotejob
+         Create a numbered quote job from { company_id, attention, parts }; new part numbers
+         are created. Each part may send join_existing: true to join another company's part.
+         Response 201: { id, job_number, job_part_ids }.
+         Errors: 400 bad body; 409 a part belongs to another company and join_existing is not
+         sent ({ error, code: "part_belongs_to_other_company", lines }); 500.
+         Affects: metadata, job, part, job_part
+
   POST   /api/internal/job/updatepo
          Update PO number, PO date, due date, tax code, tax, and tax percent for a job.
          Affects: job
@@ -398,7 +406,10 @@ Route mounting (server.js):
   --- Job–Part Links ---
 
   POST   /api/internal/job/jobpartjoin
-         Link a part to a job with quantity, price, revision, and details.
+         Link a part to a job with quantity, price, revision, and details. Optional body
+         field join_existing: true joins another company's part.
+         Errors: 409 the part belongs to another company and join_existing is not sent
+         ({ error, code: "part_belongs_to_other_company", lines }); 500.
          Affects: job_part
 
   POST   /api/internal/job/updatejobpartjoin

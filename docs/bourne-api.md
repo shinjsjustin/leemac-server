@@ -469,7 +469,7 @@ Status codes:
 - 401: missing or wrong `X-Bourne-Key`.
 - 404: unknown path, or the job or part in `:id` does not exist.
 - 405: method other than POST.
-- 409: the request conflicts with current data (for expenses, a duplicate expense).
+- 409: the request conflicts with current data (for expenses, a duplicate expense). The 409 for another company's part (see Parts of other companies) carries `code` and `lines` beside `error`.
 - 413: an uploaded file is over 20 MB.
 - 429: rate limit exceeded.
 - 500: unexpected server error.
@@ -478,13 +478,27 @@ Errors are JSON `{ "error": "..." }`.
 
 Audit log: every request to this base URL, including rejected ones, is recorded in the `bourne_write_log` table with the actor, method, path, status, whether it was accepted, the client IP and a JSON summary of the request body (at most 4000 characters, shortened to a wrapper with a preview when longer). Uploaded files are logged by filename, mimetype and size only, never content. A failed audit insert is logged on the server and does not change the response.
 
+### Parts of other companies
+
+`POST /jobs/quote`, `POST /jobs/:id/parts` and `POST /jobs/:id/drawings` refuse with 409 a line on a part that another company has on a job or a part list. Nothing is saved. Send `join_existing` to join that part anyway, or use a different number. Ask the user before sending the flag. Only `true`, or the text `"true"` in a form, counts. It covers only its own line.
+
+No question is asked when:
+
+- only the job's own company uses the part;
+- the part is unused (a new number, or one on no job and no part list);
+- the line is a fee line: it and every other company's job line for the part are charge lines (details such as `*Fee`, `*Expedite` or `*Setup`, or a part description containing `fee` or `expedite`), the part is on no other company's list and has no files, and the line attaches none.
+
+In the 409 body, `lines` holds every refused line and no others, `index` is the line's place in the request (from 0), `companies` are names, sorted, and `error` is one sentence for each number and its companies, then what to do.
+
+A joined or reused part keeps its description; a blank one is filled from the request.
+
 ### POST /jobs/quote
 
 Creates a job from a list of parts and allocates the next job number. Send a JSON body:
 
 - `company_id`: required.
 - `attention`: optional string.
-- `parts`: required non-empty array. Each part has `part_number` (required), `quantity` (integer, 1 or more, required), and optional `description`, `price` (defaults to 1), `rev`, `material`, `finish`, `stock_size`.
+- `parts`: required non-empty array. Each part has `part_number` (required), `quantity` (integer, 1 or more, required), and optional `description`, `price` (defaults to 1), `rev`, `material`, `finish`, `stock_size`, and `join_existing` (see Parts of other companies).
 
 `details` on each job part is built from `material` then `finish`, each prefixed with `*`. Parts that do not exist yet are created by part number. The job, its number and its parts are written in one transaction.
 
@@ -496,11 +510,22 @@ Example response (201):
 
 Errors: 400 for a missing `company_id`, an empty or missing `parts`, a part without `part_number`, a bad quantity or a bad price.
 
+409 when a part belongs to another company and its entry in `parts` has no `join_existing`. Ask the user before sending the flag.
+
+```json
+{
+  "error": "Part A-1 belongs to Acme. Part B-2 belongs to Bolt Co. Use a different number or join anyway.",
+  "code": "part_belongs_to_other_company",
+  "lines": [ { "index": 0, "part_number": "A-1", "part_id": 18, "companies": ["Acme"] },
+             { "index": 2, "part_number": "B-2", "part_id": 40, "companies": ["Bolt Co"] } ]
+}
+```
+
 ### POST /jobs/:id/files
 
 Attaches files to an existing job. Send `multipart/form-data` with one or more `files` fields.
 
-Limits: 20 MB per file and 10 files per request. Allowed extensions: .pdf, .png, .jpg, .jpeg, .gif, .step, .stp, .igs, .iges, .dxf, .dwg, .x_t, .sldprt, .xlsx, .xls, .docx, .doc, .txt, .csv.
+Limits: 20 MB per file and 10 files per request. Allowed extensions: .pdf, .png, .jpg, .jpeg, .gif, .step, .stp, .igs, .iges, .dxf, .dwg, .x_t, .sldprt, .nc, .slddrw, .stl, .sldasm, .x_b, .xlsx, .xls, .docx, .doc, .txt, .csv.
 
 Example response (201):
 
@@ -514,7 +539,7 @@ Errors: 404 for an unknown job, 400 when no file is sent, a file type is not all
 
 Attaches files to an existing part so they show on the part details page and in `GET /parts/:id`. Send `multipart/form-data` with one or more `files` fields. Every file is saved.
 
-Limits and allowed extensions are the same as for job files: 20 MB per file and 10 files per request; .pdf, .png, .jpg, .jpeg, .gif, .step, .stp, .igs, .iges, .dxf, .dwg, .x_t, .sldprt, .xlsx, .xls, .docx, .doc, .txt, .csv. A missing or `application/octet-stream` mimetype is set from the file extension.
+Limits and allowed extensions are the same as for job files: 20 MB per file and 10 files per request; .pdf, .png, .jpg, .jpeg, .gif, .step, .stp, .igs, .iges, .dxf, .dwg, .x_t, .sldprt, .nc, .slddrw, .stl, .sldasm, .x_b, .xlsx, .xls, .docx, .doc, .txt, .csv. A missing or `application/octet-stream` mimetype is set from the file extension.
 
 Example response (201):
 
@@ -550,6 +575,7 @@ Adds a part to an existing job. Send a JSON body:
 - `part_id`: an existing part, or `part_number`: a part number (the part is created when new). One of the two is required.
 - `quantity`: integer, 1 or more, required.
 - Optional `description`, `price` (defaults to 1), `rev`, `material`, `finish`, `stock_size`.
+- `join_existing`: optional; `true` joins another company's part. Ask the user before sending the flag.
 
 `details` is built from `material` then `finish`, each prefixed with `*`.
 
@@ -560,6 +586,16 @@ Example response (201):
 ```
 
 Errors: 404 for an unknown job or `part_id`, 400 for neither `part_id` nor `part_number`, a bad quantity or a bad price.
+
+409 when the part belongs to another company and `join_existing` is not sent:
+
+```json
+{
+  "error": "Part A-1 belongs to Acme. Use a different number or join anyway.",
+  "code": "part_belongs_to_other_company",
+  "lines": [ { "index": 0, "part_number": "A-1", "part_id": 18, "companies": ["Acme"] } ]
+}
+```
 
 ### POST /jobs/:id/parts/:jobPartId
 
@@ -668,8 +704,9 @@ and these text fields:
 - `rev`, `material`, `finish`, `stock_size`: optional.
 - `quantity`: integer, 1 or more; defaults to 1.
 - `price`: defaults to 1.
+- `join_existing`: optional; send the text `true` to join another company's part. Ask the user before sending the flag.
 
-An existing part number reuses that part, links it to the job and attaches the files, but doesn't change its description (`part_created` is false). Resending a drawing attaches another copy.
+An existing part number reuses that part, links it to the job and attaches the files, keeping its description; a blank one is filled from `title` (`part_created` is false). Resending a drawing attaches another copy.
 
 Example response (201):
 
@@ -678,6 +715,16 @@ Example response (201):
 ```
 
 Errors: 404 for an unknown job, 400 for a missing or bad field or file (no `part_number`, no `drawing`, a drawing that is not a PDF, a step file that is not `.step` or `.stp`), 413 for a file over 20 MB.
+
+409 when the part belongs to another company and `join_existing` is not sent:
+
+```json
+{
+  "error": "Part A-1 belongs to Acme. Use a different number or join anyway.",
+  "code": "part_belongs_to_other_company",
+  "lines": [ { "index": 0, "part_number": "A-1", "part_id": 18, "companies": ["Acme"] } ]
+}
+```
 
 ### POST /emails
 
@@ -746,6 +793,23 @@ Errors:
 - 404: unknown `job_id`.
 - 409: an expense with the same vendor (ignoring case and spacing), amount and `expense_date` exists. The body is `{ "error": "Duplicate expense", "existing_id": 40 }`.
 - 413: `invoice` is over 20 MB.
+
+## Shared parts
+
+This read-only SELECT lists the parts shared by two or more companies, with each part's file count. It is for a person to run on the database; no endpoint runs it.
+
+```sql
+SELECT p.number, GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ') AS companies,
+       (SELECT COUNT(*) FROM uploaded_files f WHERE f.part_id = p.id) AS file_count
+FROM (SELECT jp.part_id, j.company_id FROM job_part jp JOIN job j ON j.id = jp.job_id
+      UNION SELECT i.part_id, l.company_id FROM part_list_item i JOIN part_list l ON l.id = i.list_id
+      UNION SELECT part_id, added_by_company_id FROM admin_part_list_item WHERE added_by_company_id IS NOT NULL) u
+JOIN part p ON p.id = u.part_id
+JOIN company c ON c.id = u.company_id
+GROUP BY p.id, p.number
+HAVING COUNT(DISTINCT u.company_id) > 1
+ORDER BY p.number;
+```
 
 ## Deployment
 

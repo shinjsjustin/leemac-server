@@ -31,7 +31,7 @@ A request made from a list is inserted as `sent`, with no draft step. Its lines 
 
 - Drawings: lines show the source part's drawings by reference, so no files are copied. Clients download them with `downloadFile` and admins with `fetchAdminDrawingUrl`.
 - Edited numbers: when the client changes a line's part number, the admin review shows a warning, with `source_part_number` as the original.
-- Job creation: the job uses the original part (`source_part_id`), not a match for the edited number.
+- Job creation: the job uses the original part (`source_part_id`), not a match for the edited number, unless the line is sent with `use_new_number`.
 - Removing lines: admins can remove a line with `DELETE /api/internal/quote-requests/:id/lines/:lineId`. It returns the updated review, or 409 once the request is `job_created`.
 
 ## Client pages
@@ -48,7 +48,7 @@ A request made from a list is inserted as `sent`, with no draft step. Its lines 
 - `GET /:id`: review with lines, prices, files and `bourne_suggestion`.
 - `PUT /:id`: save the review.
 - `POST /:id/check`: body `{ lines: [{ id, part_number }] }`. Matches the numbers on screen, saved or not, against existing parts; the part a line would join is `join`, the rest `similar`. Writes nothing.
-- `POST /:id/job`: create the job (201, `{ id, job_number }`).
+- `POST /:id/job`: create the job (201, `{ id, job_number }`). The body with the reviewer's choices is optional; 409 when a line's part belongs to another company (see Job creation).
 - `GET /:id/files/:fileId`: one file's bytes.
 
 ## Admin pages
@@ -59,6 +59,20 @@ A request made from a list is inserted as `sent`, with no draft step. Its lines 
 ## Job creation
 
 Creating a job from a reviewed request sets the request to `job_created` and links it to the job. After that Bourne suggestions return 409.
+
+A line on another company's part stops job creation with 409, and nothing is saved. The reviewer's choices go in the optional body of `POST /:id/job`:
+
+```json
+{ "lines": [ { "id": 31, "join_existing": true }, { "id": 32, "use_new_number": true } ] }
+```
+
+- `id`: a line of this request. A `lines` that is not a list of such lines returns 400.
+- `join_existing`: join the other company's part. It covers only its own line.
+- `use_new_number`: matters only on a saved-list line. It drops the source part and uses the number typed and saved on the line, which is checked like any other.
+
+One line may carry both. The 409 body is that of `POST /jobs/quote` in `docs/bourne-api.md` (which also says when no question is asked), with `line_id` (`quote_request_line.id`) added to each entry of `lines`.
+
+Existing part descriptions are kept; only a blank one is filled from the line.
 
 ## Deployment
 
