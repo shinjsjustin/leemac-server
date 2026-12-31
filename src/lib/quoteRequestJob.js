@@ -60,6 +60,16 @@ function splitNote(text) {
     return parts;
 }
 
+// The reviewer's choices by line id. A missing list means no choices.
+function readChoices(choices, lines) {
+    if (choices === undefined) return new Map();
+    const lineIds = new Set(lines.map((line) => line.id));
+    if (!Array.isArray(choices) || !choices.every((choice) => lineIds.has(choice?.id))) {
+        throw new QuoteRequestError('Choices must be a list naming lines on this request.', BAD_REQUEST);
+    }
+    return new Map(choices.map((choice) => [choice.id, choice]));
+}
+
 // The request's note becomes the job's first shared client note(s).
 async function insertRequestNotes(conn, request, jobId) {
     const parts = request.note ? splitNote(request.note) : [];
@@ -77,7 +87,7 @@ async function insertRequestNotes(conn, request, jobId) {
 
 // Turns a reviewed request into a numbered job. Returns null when the request
 // is missing or still a draft.
-function createJobFromRequest(db, id) {
+function createJobFromRequest(db, id, choices) {
     return withTransaction(db, async (conn) => {
         const [requests] = await conn.execute(
             `SELECT id, company_id, client_id, client_name, note, status FROM quote_request WHERE id = ? FOR UPDATE`,
@@ -94,8 +104,22 @@ function createJobFromRequest(db, id) {
         );
         lines.forEach(assertLineComplete);
 
+        const chosen = readChoices(choices, lines);
+        const [fileRows] = await conn.execute(`SELECT line_id FROM quote_request_file WHERE request_id = ?`, [id]);
+        const lineIdsWithFiles = new Set(fileRows.map((file) => file.line_id));
+
         const jobLines = [];
-        for (const line of lines) jobLines.push(line.source_part_id ? await withSourcePartNumber(conn, line) : await withJoinPartNumber(conn, line));
+        for (const line of lines) {
+            const choice = chosen.get(line.id);
+            const usesSourcePart = line.source_part_id && choice?.use_new_number !== true;
+            const numbered = usesSourcePart ? await withSourcePartNumber(conn, line) : await withJoinPartNumber(conn, line);
+            jobLines.push({
+                ...numbered,
+                line_id: line.id,
+                join_existing: choice?.join_existing,
+                attaches_files: lineIdsWithFiles.has(line.id),
+            });
+        }
 
         const job = await insertQuoteJob(conn, {
             company_id: request.company_id,
@@ -108,9 +132,6 @@ function createJobFromRequest(db, id) {
             const line = lines[i];
             const partId = job.part_ids[i];
             await conn.execute(`UPDATE quote_request_line SET part_id = ? WHERE id = ?`, [partId, line.id]);
-            if (line.description && line.description.trim()) {
-                await conn.execute(`UPDATE part SET description = ? WHERE id = ?`, [line.description, partId]);
-            }
             await copyFiles(conn, 'part_id', 'f.line_id = ?', [partId, line.id, partId]);
         }
         await copyFiles(conn, 'job_id', 'f.request_id = ? AND f.line_id IS NULL', [job.id, id, job.id]);

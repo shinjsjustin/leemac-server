@@ -67,14 +67,13 @@ test('creates one job from the request lines in one transaction and returns id a
     assert.deepStrictEqual(txLog(db), ['beginTransaction', 'commit', 'release']);
 });
 
-test('sets each line part_id and updates the part description only when the line has one', async () => {
+test('sets each line part_id and writes no description over a new part', async () => {
     const db = makeDb();
     await createJobFromRequest(db, 3);
 
     const setPart = sqlCalls(db, /UPDATE quote_request_line SET part_id/);
     assert.deepStrictEqual(setPart.map((c) => c.params), [[11, 31], [12, 32]]);
-    const desc = sqlCalls(db, /UPDATE part SET description/);
-    assert.deepStrictEqual(desc.map((c) => c.params), [['Bracket', 11]]);
+    assert.strictEqual(sqlCalls(db, /UPDATE part SET description/).length, 0);
 });
 
 test('copies line files to the part and request files to the job, skipping same filename and size', async () => {

@@ -3,6 +3,7 @@ const defaultDb = require('../db/db');
 const review = require('../lib/quoteRequestReview');
 const jobLib = require('../lib/quoteRequestJob');
 const { QuoteRequestError } = require('../lib/quoteRequests');
+const { PartOwnershipError } = require('../lib/partOwnership');
 
 const ID_PATTERN = /^[1-9]\d{0,9}$/;
 const STATUSES = ['sent', 'in_review', 'job_created'];
@@ -19,7 +20,7 @@ function validateId(req, res, next, value) {
     next();
 }
 
-// A null result is 404, QuoteRequestError keeps its status, anything else is a generic 500.
+// A null result is 404, QuoteRequestError and PartOwnershipError keep their status, anything else is a generic 500.
 function handle(run) {
     return async (req, res) => {
         try {
@@ -29,6 +30,7 @@ function handle(run) {
             res.status(result.status || 200).json(result.body);
         } catch (error) {
             if (error instanceof QuoteRequestError) return res.status(error.status).json({ error: error.message });
+            if (error instanceof PartOwnershipError) return res.status(error.status).json(error.body);
             console.error('Quote requests admin error:', error);
             res.status(500).json({ error: 'Internal Server Error' });
         }
@@ -62,7 +64,7 @@ function createQuoteRequestsAdminRouter({ db = defaultDb } = {}) {
     )));
     router.post('/:id/check', handle(async (req) => ok(await review.checkMatches(db, Number(req.params.id), req.body))));
     router.post('/:id/job', handle(async (req) => {
-        const job = await jobLib.createJobFromRequest(db, Number(req.params.id));
+        const job = await jobLib.createJobFromRequest(db, Number(req.params.id), req.body?.lines);
         return job === null ? null : { status: HTTP_CREATED, body: { id: job.id, job_number: job.job_number } };
     }));
     router.get('/:id/files/:fileId', handle(async (req, res) => {

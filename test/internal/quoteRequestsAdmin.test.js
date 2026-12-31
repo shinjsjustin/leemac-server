@@ -80,7 +80,10 @@ test('POST /:id/job answers 201 with the job id and number', async () => {
         const res = await req('POST', '/4/job');
         assert.strictEqual(res.status, 201);
         assert.deepStrictEqual(await res.json(), { id: 9, job_number: 120 });
-        assert.deepStrictEqual(fn.mock.calls[0].arguments, [DB, 4]);
+        assert.deepStrictEqual(fn.mock.calls[0].arguments, [DB, 4, undefined]);
+        const lines = [{ id: 31, join_existing: true }];
+        await req('POST', '/4/job', { lines });
+        assert.deepStrictEqual(fn.mock.calls[1].arguments, [DB, 4, lines]);
     });
 });
 
