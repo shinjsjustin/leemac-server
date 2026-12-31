@@ -52,7 +52,7 @@ Query: the same paging parameters as the jobs list. Response:
 
 ### Old routes
 
-`/api/client/portal/jobs/:id/notes` (every method) now answers `410` with `{ "error": "Note routes moved to /api/portal-notes" }`.
+Everything under `/api/client/portal`, the old note routes included, answers `410`. Notes are at `/api/portal-notes`.
 
 ## Admin
 

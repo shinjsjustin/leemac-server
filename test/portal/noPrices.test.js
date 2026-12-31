@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { makeShopDb } = require('../helpers/shopSqliteDb');
 const portal = require('../../src/lib/portal');
-const clientPortal = require('../../src/lib/clientPortal');
 
 const PRICE = 987.65;
 
@@ -45,31 +44,4 @@ test('portal.js results carry no price but keep their other fields', async () =>
     const part = await portal.getPart(db, 1, 1);
     assertNoPrice('getPart', part);
     assert.equal(part.part_number, 'P-1');
-});
-
-test('clientPortal.js results carry no price but keep their other fields', async () => {
-    const db = await seed();
-    const starred = await clientPortal.listStarred(db, 1);
-    assertNoPrice('listStarred', starred);
-    assert.equal(starred[0].quantity, 5);
-    assert.equal(starred[0].rev, 'A');
-
-    const { jobs } = await clientPortal.listJobs(db, 1);
-    assertNoPrice('listJobs', jobs);
-    assert.deepEqual(jobs[0].parts, [{ number: 'P-1', quantity: 5 }]);
-
-    const parts = await clientPortal.listParts(db, 1);
-    assertNoPrice('listParts', parts);
-    assert.equal(parts[0].latest_quantity, 5);
-    assert.equal(parts[0].latest_rev, 'A');
-
-    const job = await clientPortal.getJob(db, 1, 1);
-    assertNoPrice('getJob', job);
-    assert.equal(job.parts[0].quantity, 5);
-    assert.equal(job.parts[0].rev, 'A');
-
-    const part = await clientPortal.getPart(db, 1, 1);
-    assertNoPrice('getPart', part);
-    assert.equal(part.jobs[0].quantity, 5);
-    assert.equal(part.jobs[0].rev, 'A');
 });

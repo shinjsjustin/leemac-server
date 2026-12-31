@@ -92,7 +92,7 @@ Client login required. Returns an array of at most 20 stage changes from the las
 
 The admin and NFC status routes (`updatestarjobstatus`, `updatestarstatusbyjobnumber`, `updatestarstatusbynfctag`) log each change to `star_status_history` with the source (`admin` or `nfc`). A write that leaves the status unchanged logs nothing. The ticker reads this table.
 
-`PUT /api/client/portal/status` answers 410. Clients can no longer set star status.
+Everything under `/api/client/portal` answers 410. Clients can no longer set star status.
 
 ## Deploy
 

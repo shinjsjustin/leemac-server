@@ -28,7 +28,7 @@ The commands and the ticker's empty start are in [docs/shop-stages.md](shop-stag
 
 ## Behaviour changes
 
-- `PUT /api/client/portal/status` is refused with 410 ("Status is set by Leemac"). Clients no longer set status.
+- Everything under `/api/client/portal` answers 410. Clients no longer set status.
 - Reorder is dropped from the portal.
 - Requests start from a list ("Start from a list") or a new request; the 28 Oct request flow is otherwise unchanged.
 - Admin pages are unchanged.

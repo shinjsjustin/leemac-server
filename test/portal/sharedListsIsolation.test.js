@@ -13,8 +13,6 @@ require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: s
 
 const { createPortalListsRouter } = require('../../src/routes/portalLists');
 const portalRouter = require('../../src/routes/portal');
-const clientPortalRouter = require('../../src/routes/clientPortal');
-const isAuth = require('../../src/middleware/isAuth');
 
 const TOKEN = 'Q'.repeat(43);
 const ann = signClientToken({ id: 11, username: 'ann', name: 'Ann', company_id: 1 });
@@ -76,7 +74,6 @@ async function withServer(fn) {
     const app = express();
     app.use(express.json());
     app.use('/api/portal', portalRouter);
-    app.use('/api/client/portal', isAuth, clientPortalRouter);
     app.use('/api/portal-lists', createPortalListsRouter({ db: holder.db, writeLimiter: (req, res, next) => next(), send: async () => {} }));
     const info = mock.method(console, 'info', () => {});
     const server = await start(app);
@@ -171,12 +168,10 @@ test('every client file route is 404 for a fee-only part and 200 when the part h
         const get = async (path) => (await fetch(`${server.baseUrl}${path}`, { headers: { Authorization: `Bearer ${ann}` } }));
         for (const path of [
             '/api/portal/files/103', '/api/portal/parts/3', '/api/portal/parts/3/files',
-            '/api/client/portal/files/103/download', '/api/client/portal/parts/3/files', '/api/client/portal/parts/3',
         ]) {
             assert.equal((await get(path)).status, 404, path);
         }
         assert.equal((await get('/api/portal/files/105')).status, 200);
-        assert.equal((await get('/api/client/portal/files/105/download')).status, 200);
         assert.equal((await get('/api/portal/files/101')).status, 200);
 
         const job = await get('/api/portal/jobs/1');
