@@ -13,7 +13,7 @@ CREATE TABLE job (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job_number TEXT, company_id INTEGER, po_number TEXT,
   po_date TEXT, due_date TEXT, ship_date TEXT, invoice_number TEXT, invoice_date TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP, attention TEXT,
-  invoice_status TEXT DEFAULT 'waiting', total_cost REAL,
+  invoice_status TEXT DEFAULT 'waiting', total_cost REAL, subtotal REAL, tax REAL, tax_percent REAL,
   no_bid_at TEXT, no_bid_by INTEGER, paid_date TEXT, leadtime TEXT
 );
 CREATE TABLE part (id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT, description TEXT, process_steps TEXT);
@@ -60,7 +60,8 @@ function makeShopDb() {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(SCHEMA);
     async function execute(sql, params = []) {
-        const stmt = sqlite.prepare(sql);
+        // sqlite has no row locks.
+        const stmt = sqlite.prepare(sql.replace(/\s+FOR UPDATE\s*$/i, ''));
         if (/^\s*SELECT/i.test(sql)) return [stmt.all(...params).map((r) => ({ ...r }))];
         const r = stmt.run(...params);
         return [{ insertId: Number(r.lastInsertRowid), affectedRows: Number(r.changes) }];
