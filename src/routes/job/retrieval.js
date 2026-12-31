@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const db = require('../../db/db');
 
+// Whole cents, so prices compare exactly whether they arrive as numbers or DECIMAL strings.
+const toCents = (value) => Math.round(Number(value) * 100);
+
 // POST domain.com/api/internal/job/matchjobbyparts
 // Find the job that fully matches a set of PO line items. Each line item is
 // { part_number, quantity, price }. A match requires every line item to match a
@@ -43,8 +46,8 @@ router.post('/matchjobbyparts', async (req, res) => {
         );
 
         // For each job, record which line-item indices it fully satisfies
-        // (exact part number + quantity + price). Price is compared as a rounded
-        // integer because job_part.price is stored as an integer.
+        // (exact part number + quantity + price). Price is compared in cents
+        // because job_part.price is DECIMAL(10,2), which mysql2 returns as a string.
         const matchedByJob = new Map(); // job_id -> Set(lineItemIndex)
         for (const row of rows) {
             for (let i = 0; i < items.length; i++) {
@@ -52,7 +55,7 @@ router.post('/matchjobbyparts', async (req, res) => {
                 if (
                     row.part_number === item.part_number &&
                     Number(row.quantity) === item.quantity &&
-                    Number(row.price) === Math.round(item.price)
+                    toCents(row.price) === toCents(item.price)
                 ) {
                     if (!matchedByJob.has(row.job_id)) matchedByJob.set(row.job_id, new Set());
                     matchedByJob.get(row.job_id).add(i);
