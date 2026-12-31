@@ -69,6 +69,14 @@ router.post('/updatedetails', async (req, res) => {
 
     if (!jobId) return res.status(400).json({ error: 'Missing job ID' });
 
+    const { createdAt } = req.body;
+    const isCreatedBlank = typeof createdAt === 'string' && !createdAt.trim();
+    let createdDate = null;
+    if (createdAt !== undefined && !isCreatedBlank) {
+        createdDate = new Date(typeof createdAt === 'string' ? createdAt : NaN);
+        if (Number.isNaN(createdDate.getTime())) return res.status(400).json({ error: 'Created date is not a valid date' });
+    }
+
     // Whitelist of request body keys mapped to their job table columns. Column names
     // come only from this fixed map (never from user input), so the dynamic SET clause
     // below is safe from SQL injection.
@@ -90,12 +98,15 @@ router.post('/updatedetails', async (req, res) => {
     const params = [];
 
     for (const [bodyKey, column] of Object.entries(fieldMap)) {
+        if (bodyKey === 'createdAt' && !createdDate) continue;
         if (Object.prototype.hasOwnProperty.call(req.body, bodyKey)) {
             const raw = req.body[bodyKey];
             setClauses.push(`${column} = ?`);
             // The invoice number is saved trimmed so the unique index sees what the guard checked.
             const value = bodyKey === 'invoiceNumber' && typeof raw === 'string' ? raw.trim() : raw;
-            params.push(value === '' ? null : value);
+            // A Date lets the driver store the instant the same way as invoice_clicked_at.
+            if (bodyKey === 'createdAt') params.push(createdDate);
+            else params.push(value === '' ? null : value);
         }
     }
 

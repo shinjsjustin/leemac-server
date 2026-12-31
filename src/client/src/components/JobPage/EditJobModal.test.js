@@ -51,3 +51,48 @@ test('alerts success and calls onEdited on 200', async () => {
   expect(window.alert).toHaveBeenCalledWith('Job details updated successfully!');
   expect(onEdited).toHaveBeenCalledTimes(1);
 });
+
+// Late evening local time, so the UTC text differs from what the browser should show.
+const CREATED = new Date(2026, 9, 14, 23, 30, 45).toISOString();
+
+async function saveWithCreated(createdAt, ...edits) {
+  apiFetch.mockImplementation(async (path) =>
+    path.includes('getcompanies') ? respond(200, []) : respond(200, {}));
+  let view;
+  await act(async () => {
+    view = render(<EditJobModal job={{ created_at: createdAt }} jobId={7} accessLevel={3} onClose={jest.fn()} onEdited={jest.fn()} />);
+  });
+  const input = view.container.querySelector('input[name="createdAt"]');
+  const shown = input.value;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  for (const value of edits) {
+    await act(async () => {
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  await act(async () => {
+    view.container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  const [, { body }] = apiFetch.mock.calls.find(([path]) => path === '/internal/job/updatedetails');
+  return { shown, body };
+}
+
+test('shows Created in local time and sends no createdAt when untouched', async () => {
+  const { shown, body } = await saveWithCreated(CREATED);
+  expect(shown).toBe('2026-10-14T23:30');
+  expect(body).not.toHaveProperty('createdAt');
+});
+
+test('sends an edited Created as the matching UTC instant', async () => {
+  const { body } = await saveWithCreated(CREATED, '2026-10-12T08:15');
+  expect(body.createdAt).toBe(new Date(2026, 9, 12, 8, 15).toISOString());
+});
+
+test.each([
+  ['cleared', ['']],
+  ['changed back', ['2026-10-12T08:15', '2026-10-14T23:30']],
+])('sends no createdAt when Created is %s', async (_name, edits) => {
+  const { body } = await saveWithCreated(CREATED, ...edits);
+  expect(body).not.toHaveProperty('createdAt');
+});

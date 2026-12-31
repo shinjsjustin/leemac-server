@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { billingState, BILLING_LABELS } from '../Overview/billingState';
 import { useIsPhone } from '../Overview/StageControl';
 import { canWrite } from '../../config/access';
+import { localDay } from '../localDay';
 import EditJobModal from './EditJobModal';
 import CopyLinkButton from '../AdminComponents/CopyLinkButton';
 import { clientJobLink } from '../AdminComponents/copyLink';
@@ -114,7 +115,7 @@ export default function JobHeader({
         )}
       </div>
       <div className="jh-facts">
-        <Fact label="Created" value={shortDate(job.created_at)} />
+        <Fact label="Created" value={shortDate(job.created_at && localDay(new Date(job.created_at)))} />
         <Fact label="PO" value={job.po_number || '—'} mono />
         <Fact label="PO date" value={shortDate(job.po_date)} />
         <Fact label="Due" value={dueText(job.due_date)} />

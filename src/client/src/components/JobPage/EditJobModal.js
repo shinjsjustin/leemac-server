@@ -1,18 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/apiFetch';
+import { localDateTime } from '../localDay';
 
 const TAX_EDIT_LEVEL = 2;
 
 // Format a raw date/datetime value into the YYYY-MM-DD string an <input type="date"> expects.
 const toDateInputValue = (value) => (value ? String(value).split('T')[0] : '');
 
-// Format a raw datetime value into the YYYY-MM-DDTHH:mm string a datetime-local input expects.
-const toDateTimeInputValue = (value) => (value ? String(value).slice(0, 16) : '');
-
 const formFromJob = (job) => ({
   attention: job.attention || '',
   companyId: job.company_id != null ? String(job.company_id) : '',
-  createdAt: toDateTimeInputValue(job.created_at),
+  createdAt: localDateTime(job.created_at),
   poNum: job.po_number || '',
   poDate: toDateInputValue(job.po_date),
   dueDate: toDateInputValue(job.due_date),
@@ -34,6 +32,7 @@ function Field({ label, form, onChange, name, type = 'text', step }) {
 
 export default function EditJobModal({ job, jobId, accessLevel, onClose, onEdited }) {
   const [form, setForm] = useState(() => formFromJob(job));
+  const [initialCreatedAt] = useState(form.createdAt);
   const [companies, setCompanies] = useState([]);
 
   useEffect(() => {
@@ -57,19 +56,20 @@ export default function EditJobModal({ job, jobId, accessLevel, onClose, onEdite
   const handleUpdateJobDetails = async (e) => {
     e.preventDefault();
     try {
-      // Convert the datetime-local value (YYYY-MM-DDTHH:mm) into a MySQL DATETIME string.
-      const createdAt = form.createdAt ? `${form.createdAt.replace('T', ' ')}:00` : '';
       const body = {
         jobId,
         attention: form.attention,
         companyId: form.companyId,
-        createdAt,
         poNum: form.poNum,
         poDate: form.poDate,
         dueDate: form.dueDate,
         invoiceNumber: form.invoiceNumber,
         invoiceDate: form.invoiceDate,
       };
+      // Sent only when edited, so a save never rewrites the stored instant by accident.
+      if (form.createdAt && form.createdAt !== initialCreatedAt) {
+        body.createdAt = new Date(form.createdAt).toISOString();
+      }
       if (accessLevel >= TAX_EDIT_LEVEL) {
         body.taxCode = form.taxCode;
         body.tax = form.tax;

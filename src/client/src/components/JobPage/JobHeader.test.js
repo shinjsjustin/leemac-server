@@ -53,15 +53,21 @@ test('shows number, company, attention and every fact', async () => {
   expect(fact(c, 'Created')).toBeTruthy();
 });
 
+test('shows the Created instant as its local day', async () => {
+  const { c } = await mount({ job: { ...JOB, created_at: new Date(2026, 9, 14, 23, 30).toISOString() } });
+  expect(fact(c, 'Created').querySelector('b').textContent).toBe('14 Oct');
+});
+
 test('hides the Expenses fact below level 3', async () => {
   const { c } = await mount({ accessLevel: 2 });
   expect(fact(c, 'Expenses')).toBeUndefined();
 });
 
 test('shows a dash when a fact has no value', async () => {
-  const { c } = await mount({ job: { ...JOB, po_number: null, due_date: null } });
+  const { c } = await mount({ job: { ...JOB, po_number: null, due_date: null, created_at: null } });
   expect(fact(c, 'PO').querySelector('b').textContent).toBe('—');
   expect(fact(c, 'Due').querySelector('b').textContent).toBe('—');
+  expect(fact(c, 'Created').querySelector('b').textContent).toBe('—');
 });
 
 test('shows starred state and Star or Unstar calls the matching handler', async () => {
@@ -90,7 +96,7 @@ test('Edit job info opens the modal and saving posts updatedetails then calls on
     jobId: 55, attention: 'Priya', companyId: '7', poNum: '4500-88221', poDate: '2026-10-14',
     dueDate: '2026-11-03', invoiceNumber: '10850', taxCode: 'CA-SC', tax: '1157.42', taxPercent: '9.125',
   });
-  expect(call[1].body.createdAt).toBe('2026-10-14 09:30:00');
+  expect(call[1].body).not.toHaveProperty('createdAt');
   expect(props.onEdited).toHaveBeenCalledTimes(1);
   expect(c.querySelector('select[name="companyId"]')).toBeNull();
 });
