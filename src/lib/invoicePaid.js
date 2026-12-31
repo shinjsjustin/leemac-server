@@ -1,3 +1,5 @@
+const { businessDay } = require('./businessDay');
+
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 
@@ -10,7 +12,7 @@ class InvoicePaidError extends Error {
 }
 
 // Paying the invoice ends the job's stay on the Overview, so its stars go.
-async function markInvoicePaid(db, jobId, { today = new Date().toISOString().slice(0, 10) } = {}) {
+async function markInvoicePaid(db, jobId, { today = businessDay() } = {}) {
     const [rows] = await db.execute(
         `SELECT id, invoice_status, invoice_number FROM job WHERE id = ?`,
         [jobId]

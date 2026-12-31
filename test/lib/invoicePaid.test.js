@@ -1,3 +1,4 @@
+process.env.TZ = 'UTC';
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { makeShopDb } = require('../helpers/shopSqliteDb');
@@ -87,10 +88,11 @@ test('stores the given today as paid_date', async () => {
     assert.strictEqual(paidDate(db, 3), '2026-11-03');
 });
 
-test('defaults paid_date to the UTC date', async () => {
+test('defaults paid_date to the Pacific day', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-01T07:30:00Z') });
     const db = seed();
     await markInvoicePaid(db, 3);
-    assert.strictEqual(paidDate(db, 3), new Date().toISOString().slice(0, 10));
+    assert.strictEqual(paidDate(db, 3), '2026-12-31');
 });
 
 test('setPaidDate saves a date and clears it with null', async () => {

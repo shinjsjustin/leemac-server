@@ -1,4 +1,5 @@
 const { nextInvoiceNumber } = require('./invoiceNumbers');
+const { businessDay } = require('./businessDay');
 
 // "Update invoice" click: number a job once, and stamp every click as the ship date.
 // Returns null when the job does not exist.
@@ -7,7 +8,7 @@ async function recordInvoiceClick(db, jobId, { now = () => new Date() } = {}) {
     if (!rows.length) return null;
 
     const clickedAt = now();
-    const today = clickedAt.toISOString().slice(0, 10); // YYYY-MM-DD
+    const today = businessDay(clickedAt);
     const existing = String(rows[0].invoice_number ?? '').trim();
 
     if (existing) {

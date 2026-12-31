@@ -1,3 +1,4 @@
+process.env.TZ = 'UTC';
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { recordInvoiceClick } = require('../../src/lib/invoiceClick');
@@ -37,6 +38,18 @@ test('first click assigns the next number, dates it today and writes metadata', 
     assert.match(meta.sql, /REPLACE INTO metadata/);
     assert.deepStrictEqual(meta.params, ['42']);
 });
+
+for (const [name, invoiceNumber, params] of [
+    ['first click', '', (at) => ['42', '2026-12-31', at, 3]],
+    ['re-click', '17', (at) => [at, '2026-12-31', 3]],
+]) {
+    test(`${name} late on 31 Dec Pacific dates it 31 Dec and keeps the exact instant`, async () => {
+        const at = new Date('2027-01-01T07:30:00.000Z');
+        const db = fakeDb({ job: { invoice_number: invoiceNumber } });
+        await recordInvoiceClick(db, 3, { now: () => at });
+        assert.deepStrictEqual(writes(db)[0].params, params(at));
+    });
+}
 
 test('first click treats a null invoice number as blank', async () => {
     const db = fakeDb({ job: { invoice_number: null }, max: null });
