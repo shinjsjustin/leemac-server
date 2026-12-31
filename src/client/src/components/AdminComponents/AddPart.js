@@ -244,7 +244,7 @@ const AddPart = ({ jobId, onPartAdded }) => {
                         placeholder='Search by part number or description...'
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        style={{ flex: 1 }}
+                        style={{ flex: 1, minWidth: 0 }}
                     />
                     <button type='button' onClick={searchParts}>Search</button>
                     <button type='button' onClick={clearPartSelection}>Clear</button>

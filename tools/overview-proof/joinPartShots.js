@@ -117,9 +117,9 @@ async function shoot({ check }, page, viewport, state) {
   await growToContent(page, viewport);
   const overflows = await page.evaluate((width, slack) => {
     const wholePage = document.scrollingElement.scrollWidth > width + slack ? ['page'] : [];
-    const boxes = [...document.querySelectorAll('.admin-main, .jp-modal-box, .join-warning')]
+    const boxes = [...document.querySelectorAll('.admin-main, .jp-modal-box, .jp-modal-box .container > div, .join-warning')]
       .filter((el) => el.scrollWidth > el.clientWidth + slack || el.getBoundingClientRect().right > width + slack)
-      .map((el) => el.className);
+      .map((el) => el.className || el.innerText.split('\n')[0]);
     return [...wholePage, ...boxes];
   }, viewport.width, SLACK_PX);
   check(`${state} fits the viewport width at ${viewport.width}px`, overflows.length === 0, overflows.join(', '));
