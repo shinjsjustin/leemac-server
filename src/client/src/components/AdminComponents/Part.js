@@ -8,6 +8,7 @@ import { PdfPageStack } from '../PdfImage';
 import QcDrawing from '../ClientComponents/QcDrawing';
 import AdminQcPhotos, { cardId } from './AdminQcPhotos';
 import { getAdminPartQc } from '../../api/qcAdminApi';
+import { deletePart } from '../../api/adminPartsApi';
 import { fetchAdminDrawingUrl } from '../../api/adminDrawing';
 import '../Styling/AdminQc.css';
 import Emails from './Emails';
@@ -276,33 +277,13 @@ const Part = () => {
 
     const handleDeletePart = async () => {
         if (window.confirm("Are you sure you want to delete this part? This action cannot be undone.")) {
-            try {
-                // Delete all associated files
-                for (const file of files) {
-                    const response = await apiFetch(`/internal/part/deleteblob?fileID=${file.fileID}`, {
-                        method: 'DELETE',
-                    });
-
-                    if (!response.ok) {
-                        throw new Error(`Failed to delete file with ID: ${file.fileID}`);
-                    }
-                }
-
-                // Delete the part
-                const response = await apiFetch(`/internal/part/deletepart?id=${id}`, {
-                    method: 'DELETE',
-                });
-
-                if (!response.ok) {
-                    throw new Error('Failed to delete part');
-                }
-
-                alert('Part and associated files deleted successfully');
-                navigate('/partlist');
-            } catch (error) {
-                console.error('Error deleting part or files:', error);
-                alert('Failed to delete part or associated files. Please try again.');
+            const result = await deletePart(id);
+            if (!result.ok) {
+                alert(result.error.message);
+                return;
             }
+            alert('Part and associated files deleted successfully');
+            navigate('/partlist');
         }
     };
 

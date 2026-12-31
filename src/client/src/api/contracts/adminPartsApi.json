@@ -24,5 +24,13 @@
       "path": "/internal/part/getparts?limit=40&beforeId=812&notInList=3",
       "body": null
     }
+  ],
+  "deletePart": [
+    {
+      "args": [812],
+      "method": "DELETE",
+      "path": "/internal/part/deletepart?id=812",
+      "body": null
+    }
   ]
 }

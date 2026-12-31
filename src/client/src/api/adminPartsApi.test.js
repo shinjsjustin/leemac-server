@@ -1,5 +1,5 @@
 import contracts from './contracts/adminPartsApi.json';
-import { listParts } from './adminPartsApi';
+import { deletePart, listParts } from './adminPartsApi';
 
 const respond = (status, body) => ({
   ok: status >= 200 && status < 300,
@@ -48,4 +48,32 @@ test.each([
   const result = await listParts({});
   expect(result.ok).toBe(false);
   expect(result.error.message).toBe(GENERIC.message);
+});
+
+test.each(contracts.deletePart.map((entry) => [entry.path, entry]))('deletePart sends %s', async (_path, entry) => {
+  global.fetch.mockResolvedValue(respond(200, { message: 'gone' }));
+  const result = await deletePart(...entry.args);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = global.fetch.mock.calls[0];
+  expect(url.endsWith(entry.path)).toBe(true);
+  expect(init.method).toBe(entry.method);
+  expect(init.body).toBeUndefined();
+  expect(result).toEqual({ ok: true, data: { message: 'gone' } });
+});
+
+test('deletePart gives the server reason on a 409', async () => {
+  global.fetch.mockResolvedValue(respond(409, { error: 'This part is on a part list, so it cannot be deleted.' }));
+  expect(await deletePart(812)).toEqual({
+    ok: false,
+    error: { kind: 'conflict', message: 'This part is on a part list, so it cannot be deleted.' },
+  });
+});
+
+test.each([
+  ['a 500', () => Promise.resolve(respond(500, { error: 'secret' }))],
+  ['a network failure', () => Promise.reject(new TypeError('offline'))],
+  ['an unreadable 409', () => Promise.resolve({ ...respond(409), json: async () => { throw new Error('bad'); } })],
+])('deletePart on %s gives a generic message without throwing', async (_name, reply) => {
+  global.fetch.mockImplementation(reply);
+  expect(await deletePart(812)).toEqual({ ok: false, error: GENERIC });
 });

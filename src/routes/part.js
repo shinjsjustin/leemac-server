@@ -5,6 +5,7 @@ const { requireAdmin } = require('../middleware/requireRole');
 const multer = require('multer');
 const { searchParts } = require('../lib/partSearch');
 const { listParts } = require('../lib/adminParts');
+const { deletePart, PartDeleteError } = require('../lib/partDelete');
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -213,7 +214,8 @@ router.delete('/deleteblob', requireAdmin(3), async (req, res) => {
 });
 
 // DELETE domain.com/api/internal/part/deletepart
-// Delete a part and cascade-delete its associated uploaded files. Affects: part, uploaded_files tables.
+// Delete an unused part with its uploaded files; a part on a job or part list is refused (409).
+// Affects: part, uploaded_files tables.
 router.delete('/deletepart', requireAdmin(3), async (req, res) => {
     const { id } = req.query;
 
@@ -222,14 +224,12 @@ router.delete('/deletepart', requireAdmin(3), async (req, res) => {
     }
 
     try {
-        // Delete associated files
-        await db.execute('DELETE FROM uploaded_files WHERE part_id = ?', [id]);
-
-        // Delete the part
-        await db.execute('DELETE FROM part WHERE id = ?', [id]);
-
+        await deletePart(db, id);
         res.status(200).json({ message: 'Part and associated files deleted successfully' });
     } catch (error) {
+        if (error instanceof PartDeleteError) {
+            return res.status(error.status).json({ error: error.message });
+        }
         console.error('Error deleting part:', error);
         res.status(500).json({ error: 'Internal server error' });
     }

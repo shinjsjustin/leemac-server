@@ -21,3 +21,15 @@ export async function listParts({ number, description, limit, beforeId, inList, 
     return failure('error', GENERIC_MESSAGE);
   }
 }
+
+export async function deletePart(id) {
+  try {
+    const response = await apiFetch(`/internal/part/deletepart?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (response.ok) return { ok: true, data: await response.json() };
+    if (response.status !== 409) return failure('error', GENERIC_MESSAGE);
+    const body = await response.json();
+    return failure('conflict', body?.error || GENERIC_MESSAGE);
+  } catch {
+    return failure('error', GENERIC_MESSAGE);
+  }
+}
