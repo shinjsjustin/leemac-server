@@ -1,3 +1,5 @@
+const { withJobTotals } = require('./jobTotals');
+
 const PO_NUMBER_MAX = 50;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PO_COLUMNS = ['po_number', 'po_date', 'due_date', 'tax_code', 'tax', 'tax_percent'];
@@ -57,7 +59,9 @@ async function updateJobPo(db, jobId, fields, { onlyPresent = false } = {}) {
     // A job with a PO is no longer a quote, so any no-bid mark goes in the same write.
     if (columns.includes('po_number') && fields.po_number) sets.push(...NO_BID_CLEAR);
     const sql = `UPDATE job SET ${sets.join(', ')} WHERE id = ?`;
-    await db.execute(sql, [...columns.map((c) => fields[c]), jobId]);
+    const write = (conn) => conn.execute(sql, [...columns.map((c) => fields[c]), jobId]);
+    if (columns.includes('tax') || columns.includes('tax_percent')) await withJobTotals(db, jobId, write);
+    else await write(db);
 }
 
 module.exports = { NO_BID_CLEAR, PoError, validatePoFields, updateJobPo };

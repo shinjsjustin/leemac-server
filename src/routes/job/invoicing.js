@@ -5,6 +5,8 @@ const { requireAdmin } = require('../../middleware/requireRole');
 const { isDuplicateInvoice } = require('../../lib/invoiceNumbers');
 const { recordInvoiceClick } = require('../../lib/invoiceClick');
 const { periodIdForDate } = require('../../lib/periodForDate');
+const { recalcJobTotals } = require('../../lib/jobTotals');
+const { withTransaction } = require('../../lib/quoteRequests');
 
 // POST domain.com/api/internal/job/updateinvoiceandincrement
 // Number a job that has no invoice number yet (keeps an existing one), record the click time and ship date,
@@ -52,44 +54,14 @@ router.post('/calculatecost', async (req, res) => {
     }
 
     try {
-        // Calculate the subtotal by summing up part.price * job_part.quantity
-        const [subtotalRows] = await db.execute(
-            `SELECT SUM(job_part.price * job_part.quantity) AS subtotal
-             FROM job_part
-             JOIN part ON job_part.part_id = part.id
-             WHERE job_part.job_id = ?`,
-            [jobId]
-        );
+        const totals = await withTransaction(db, async (conn) => {
+            // The row lock comes first so an edit at the same time cannot leave a stale sum.
+            await conn.execute('SELECT id FROM job WHERE id = ? FOR UPDATE', [jobId]);
+            return recalcJobTotals(conn, jobId);
+        });
+        if (!totals) return res.status(404).json({ error: 'Job not found' });
 
-        const subtotal = parseFloat(subtotalRows[0].subtotal || 0); // Ensure subtotal is a float
-
-        // Fetch tax and tax_percent for the job
-        const [jobRows] = await db.execute(
-            `SELECT tax, tax_percent FROM job WHERE id = ?`,
-            [jobId]
-        );
-
-        if (jobRows.length === 0) {
-            return res.status(404).json({ error: 'Job not found' });
-        }
-
-        const { tax, tax_percent } = jobRows[0];
-        let totalCost = subtotal;
-
-        // Calculate total_cost based on tax or tax_percent
-        if (tax > 0) {
-            totalCost += parseFloat(tax); // Ensure tax is treated as a float
-        } else if (tax_percent > 0) {
-            totalCost += subtotal * (parseFloat(tax_percent)/100); // Ensure tax_percent is treated as a float
-        }
-
-        // Update the job with the calculated subtotal and total_cost
-        await db.execute(
-            `UPDATE job SET subtotal = ?, total_cost = ? WHERE id = ?`,
-            [subtotal, totalCost, jobId]
-        );
-
-        res.status(200).json({ message: 'Cost calculated successfully', subtotal, total_cost: totalCost });
+        res.status(200).json({ message: 'Cost calculated successfully', subtotal: totals.subtotal, total_cost: totals.total_cost });
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Failed to calculate cost' });

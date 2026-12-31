@@ -2,7 +2,7 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
 const { start } = require('../helpers/server');
-const { makeFakeDb } = require('../helpers/fakeDb');
+const { makeFakeTxDb } = require('../helpers/fakeTxDb');
 
 const dbPath = require.resolve('../../src/db/db.js');
 let db;
@@ -13,11 +13,12 @@ require.cache[dbPath] = {
     exports: {
         execute: (...a) => db.execute(...a),
         query: (...a) => db.query(...a),
+        getConnection: (...a) => db.getConnection(...a),
     },
 };
 
 beforeEach(() => {
-    db = makeFakeDb();
+    db = makeFakeTxDb();
 });
 
 async function post(body) {
@@ -46,8 +47,9 @@ test('updatepo without tax issues the four-column update', async () => {
 test('updatepo with tax and taxPercent adds both columns', async () => {
     const res = await post({ jobId: 3, poNum: 'PO1', poDate: null, dueDate: null, taxCode: 1, tax: 4.5, taxPercent: 8 });
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(db.calls[0].sql, 'UPDATE job SET po_number = ?, po_date = ?, due_date = ?, tax_code = ?, tax = ?, tax_percent = ?, no_bid_at = NULL, no_bid_by = NULL WHERE id = ?');
-    assert.deepStrictEqual(db.calls[0].params, ['PO1', null, null, 1, 4.5, 8, 3]);
+    const update = db.calls.find((c) => /^UPDATE job SET po_number/.test(c.sql));
+    assert.strictEqual(update.sql, 'UPDATE job SET po_number = ?, po_date = ?, due_date = ?, tax_code = ?, tax = ?, tax_percent = ?, no_bid_at = NULL, no_bid_by = NULL WHERE id = ?');
+    assert.deepStrictEqual(update.params, ['PO1', null, null, 1, 4.5, 8, 3]);
 });
 
 test('updatepo does not validate the body', async () => {

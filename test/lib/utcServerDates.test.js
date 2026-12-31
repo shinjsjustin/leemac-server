@@ -19,12 +19,18 @@ const job = {
     po_date: null, due_date: null, invoice_date: null,
 };
 
+const connection = (db) => ({
+    execute: (...a) => db.execute(...a), beginTransaction() {}, commit() {}, rollback() {}, release() {},
+});
+
 function stubDb({ jobRow = job, saved = [] } = {}) {
     const calls = [];
-    return {
+    const db = {
         calls,
+        getConnection: async () => connection(db),
         execute: async (sql, params) => {
             calls.push({ sql, params });
+            if (/FROM job WHERE id/.test(sql)) return [[]];
             if (/FROM job_document/.test(sql)) return [saved];
             if (/INSERT INTO job_document/.test(sql)) return [{}];
             if (/UPDATE job\b/.test(sql)) return [{}];
@@ -35,6 +41,7 @@ function stubDb({ jobRow = job, saved = [] } = {}) {
             throw new Error(`unexpected sql ${sql}`);
         },
     };
+    return db;
 }
 
 const snapFields = {

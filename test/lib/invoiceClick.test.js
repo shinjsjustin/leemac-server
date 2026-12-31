@@ -7,15 +7,14 @@ const NOW = new Date('2026-03-04T15:30:00.000Z');
 
 function fakeDb({ job, max = 41 }) {
     const calls = [];
-    return {
-        calls,
-        execute: async (sql, params) => {
-            calls.push({ sql, params });
-            if (/FROM job WHERE id/.test(sql)) return [job ? [job] : []];
-            if (/MAX\(/.test(sql)) return [[{ max_number: max }]];
-            return [{ affectedRows: 1 }];
-        },
+    const execute = async (sql, params) => {
+        calls.push({ sql, params });
+        if (/FROM job WHERE id/.test(sql)) return [job ? [job] : []];
+        if (/MAX\(/.test(sql)) return [[{ max_number: max }]];
+        return [{ affectedRows: 1 }];
     };
+    const connection = { execute, beginTransaction() {}, commit() {}, rollback() {}, release() {} };
+    return { calls, execute, getConnection: async () => connection };
 }
 const writes = (db) => db.calls.filter((c) => /^\s*(UPDATE|REPLACE)/i.test(c.sql));
 

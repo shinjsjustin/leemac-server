@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { makeFakeDb } = require('../helpers/fakeDb');
+const { makeFakeTxDb } = require('../helpers/fakeTxDb');
 const { PoError, validatePoFields, updateJobPo } = require('../../src/lib/jobPo');
 
 const VALID = { po_number: 'PO1', po_date: '2026-01-02', due_date: null, tax_code: 1, tax: 0, tax_percent: 0 };
@@ -13,10 +14,11 @@ test('updateJobPo without onlyPresent sets the four main columns and skips zero 
 });
 
 test('updateJobPo without onlyPresent adds tax and tax_percent when above 0', async () => {
-    const db = makeFakeDb();
+    const db = makeFakeTxDb();
     await updateJobPo(db, 7, { ...VALID, tax: 5, tax_percent: 8 });
-    assert.strictEqual(db.calls[0].sql, 'UPDATE job SET po_number = ?, po_date = ?, due_date = ?, tax_code = ?, tax = ?, tax_percent = ?, no_bid_at = NULL, no_bid_by = NULL WHERE id = ?');
-    assert.deepStrictEqual(db.calls[0].params, ['PO1', '2026-01-02', null, 1, 5, 8, 7]);
+    const update = db.calls.find((c) => /^UPDATE job SET po_number/.test(c.sql));
+    assert.strictEqual(update.sql, 'UPDATE job SET po_number = ?, po_date = ?, due_date = ?, tax_code = ?, tax = ?, tax_percent = ?, no_bid_at = NULL, no_bid_by = NULL WHERE id = ?');
+    assert.deepStrictEqual(update.params, ['PO1', '2026-01-02', null, 1, 5, 8, 7]);
 });
 
 test('updateJobPo with onlyPresent sets only the given keys', async () => {
@@ -33,10 +35,11 @@ test('updateJobPo with onlyPresent leaves no-bid alone when po_number is absent 
 });
 
 test('updateJobPo with onlyPresent keeps null and zero values and ignores unknown keys', async () => {
-    const db = makeFakeDb();
+    const db = makeFakeTxDb();
     await updateJobPo(db, 7, { due_date: null, tax: 0, bogus: 1 }, { onlyPresent: true });
-    assert.strictEqual(db.calls[0].sql, 'UPDATE job SET due_date = ?, tax = ? WHERE id = ?');
-    assert.deepStrictEqual(db.calls[0].params, [null, 0, 7]);
+    const update = db.calls.find((c) => /^UPDATE job SET due_date/.test(c.sql));
+    assert.strictEqual(update.sql, 'UPDATE job SET due_date = ?, tax = ? WHERE id = ?');
+    assert.deepStrictEqual(update.params, [null, 0, 7]);
 });
 
 test('updateJobPo with onlyPresent throws 400 when no fields are present', async () => {

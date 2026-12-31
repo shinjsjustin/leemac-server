@@ -6,6 +6,9 @@ const { start } = require('../helpers/server');
 const calls = [];
 let handler;
 const db = { execute: async (sql, params) => { calls.push({ sql, params }); return handler(sql, params); } };
+db.getConnection = async () => ({
+    execute: db.execute, beginTransaction() {}, commit() {}, rollback() {}, release() {},
+});
 const dbPath = require.resolve('../../src/db/db.js');
 require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db };
 const crud = require('../../src/routes/job/crud');
@@ -57,7 +60,8 @@ test('updatedetails skips the owner check for a blank invoice number', () =>
 test('updatedetails maps a racing ER_DUP_ENTRY to 409', () =>
     withApp(async (sql) => {
         if (/SELECT job_number/.test(sql)) return [[]];
-        throw DUP;
+        if (/^UPDATE job SET invoice_number/.test(sql)) throw DUP;
+        return [[]];
     }, async (post) => {
         const res = await post('/updatedetails', { jobId: 3, invoiceNumber: '7' });
         assert.strictEqual(res.status, 409);

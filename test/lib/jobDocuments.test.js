@@ -8,14 +8,20 @@ const job = {
     invoice_clicked_at: new Date(2026, 0, 1, 9, 0, 0),
 };
 
+const connection = (db) => ({
+    execute: (...a) => db.execute(...a), beginTransaction() {}, commit() {}, rollback() {}, release() {},
+});
+
 function stubDb({ jobRows = [job], parts = [], files = [], saved = [], next = 8, owner = [] } = {}) {
     const calls = [];
-    return {
+    const db = {
         calls,
+        getConnection: async () => connection(db),
         execute: async (sql, params) => {
             calls.push({ sql, params });
             if (/FROM job_document/.test(sql)) return [Array.isArray(saved) ? saved : saved[params[1]] ? [saved[params[1]]] : []];
             if (/INSERT INTO job_document/.test(sql)) return [{}];
+            if (/FROM job WHERE id/.test(sql)) return [[]];
             if (/UPDATE job\b/.test(sql)) return [{}];
             if (/MAX\(/.test(sql)) return [[{ max_number: next - 1 }]];
             if (/SELECT job_number FROM job/.test(sql)) return [owner];
@@ -26,6 +32,7 @@ function stubDb({ jobRows = [job], parts = [], files = [], saved = [], next = 8,
             throw new Error(`unexpected sql ${sql}`);
         },
     };
+    return db;
 }
 
 const now = () => new Date(2026, 0, 2, 12, 4, 5);

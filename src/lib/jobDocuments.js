@@ -4,6 +4,7 @@ const { formFromSummary, dataFromForm, formatInstant } = require('./documents/da
 const { nextInvoiceNumber, invoiceNumberOwner, isDuplicateInvoice } = require('./invoiceNumbers');
 const { loadJobSummary } = require('./jobSummary');
 const { insertJobFiles } = require('./jobFiles');
+const { withJobTotals } = require('./jobTotals');
 
 const GATED_TYPES = ['packing', 'shipping', 'invoice'];
 const SHIPPED_TYPES = ['packing', 'shipping'];
@@ -119,12 +120,15 @@ async function withInvoiceNumber(db, jobId, summary, fields) {
     return { ...fields, invoiceNumber: number };
 }
 
-async function writeInvoiceToJob(db, jobId, number, now) {
+// Only numbering a job fills its totals, so reprinting an old paid invoice never changes them.
+async function writeInvoiceToJob(db, jobId, number, now, { isNumbering }) {
+    const write = (conn) => conn.execute(
+        `UPDATE job SET invoice_number = ?, invoice_date = COALESCE(invoice_date, ?) WHERE id = ?`,
+        [number, businessDay(now()), jobId]
+    );
     try {
-        await db.execute(
-            `UPDATE job SET invoice_number = ?, invoice_date = COALESCE(invoice_date, ?) WHERE id = ?`,
-            [number, businessDay(now()), jobId]
-        );
+        if (isNumbering) await withJobTotals(db, jobId, write);
+        else await write(db);
     } catch (err) {
         if (isDuplicateInvoice(err)) throw new DocumentError(409, `Invoice number ${number} is already in use`);
         throw err;
@@ -156,7 +160,10 @@ async function saveDocument(db, jobId, type, body, user, { renderPdf = defaultRe
 
     const pdf = await renderDocumentPdf(renderPdf, type, dataFromForm({ fields: saveFields, parts: printedParts(type, parts) }));
     // Written before storePdf so a racing duplicate number (409) leaves no orphan file or snapshot.
-    if (type === 'invoice') await writeInvoiceToJob(db, jobId, saveFields.invoiceNumber, now);
+    if (type === 'invoice') {
+        const isNumbering = !String(summary.job.invoice_number ?? '').trim();
+        await writeInvoiceToJob(db, jobId, saveFields.invoiceNumber, now, { isNumbering });
+    }
     const { fileId } = await storePdf(db, jobId, type, summary, pdf, now);
     const leadtime = String(fields.leadtime ?? '').trim();
     if ((type === 'quote' || type === 'order') && leadtime) {

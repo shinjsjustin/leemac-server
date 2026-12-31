@@ -11,6 +11,9 @@ const db = {
         return /SELECT job_number/.test(sql) ? [[]] : [{ affectedRows: 1 }];
     },
 };
+db.getConnection = async () => ({
+    execute: db.execute, beginTransaction() {}, commit() {}, rollback() {}, release() {},
+});
 const dbPath = require.resolve('../../src/db/db.js');
 require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db };
 const crud = require('../../src/routes/job/crud');
