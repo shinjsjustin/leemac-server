@@ -158,7 +158,8 @@ async function updateDraft(db, user, id, body) {
 const LIST_EXTRAS = `(SELECT COUNT(*) FROM quote_request_line WHERE quote_request_line.request_id = quote_request.id) AS line_count,
     EXISTS (SELECT 1 FROM quote_request_line WHERE quote_request_line.request_id = quote_request.id
             AND quote_request_line.source_part_id IS NOT NULL) AS from_list,
-    (SELECT job.job_number FROM job WHERE job.id = quote_request.job_id) AS job_number`;
+    (SELECT job.job_number FROM job WHERE job.id = quote_request.job_id
+            AND job.company_id = quote_request.company_id) AS job_number`;
 
 async function listRequests(db, user) {
     const [rows] = await db.execute(
