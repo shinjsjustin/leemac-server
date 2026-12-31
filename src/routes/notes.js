@@ -14,10 +14,10 @@ function createNotesRouter({ db = defaultDb } = {}) {
 const router = express.Router();
 
 // POST domain.com/api/internal/notes/newnote
-// Create a new note for a job (optionally on one of its parts, optionally shared), linked to an admin user. Affects: note table.
+// Create a new note for a job (optionally on one of its parts, optionally shared), authored by the signed-in admin. Affects: note table.
 router.post('/newnote', async (req, res) => {
-    const { content, userid, jobid, partid = null, shared = false } = req.body;
-    if (!content || !userid || !jobid) {
+    const { content, jobid, partid = null, shared = false } = req.body;
+    if (!content || !jobid) {
         return res.status(400).json({ error: 'Missing required fields' });
     }
     if (!SHARED_VALUES.includes(shared)) {
@@ -30,7 +30,7 @@ router.post('/newnote', async (req, res) => {
         }
         const [result] = await db.execute(
             'INSERT INTO note (content, userid, jobid, part_id, company_id, shared) VALUES (?, ?, ?, ?, ?, ?)',
-            [content, userid, jobid, partid, jobs[0].company_id, shared ? 1 : 0]
+            [content, req.user.id, jobid, partid, jobs[0].company_id, shared ? 1 : 0]
         );
         res.status(201).json({ id: result.insertId, message: 'Note created successfully' });
     } catch (error) {

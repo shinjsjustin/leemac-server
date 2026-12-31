@@ -10,6 +10,8 @@ require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: {
 const { createNotesRouter } = require('../../src/routes/notes');
 const defaultRouter = require('../../src/routes/notes');
 
+const SIGNED_IN_ADMIN_ID = 2;
+
 function seed() {
     const db = makeNotesDb();
     db.sqlite.exec(`
@@ -27,6 +29,10 @@ async function withRouter(fn) {
     const db = seed();
     const app = express();
     app.use(express.json());
+    app.use((req, res, next) => {
+        req.user = { id: SIGNED_IN_ADMIN_ID };
+        next();
+    });
     app.use('/n', createNotesRouter({ db }));
     const server = await start(app);
     const call = (method, path, body) => fetch(`${server.baseUrl}/n${path}`, {
@@ -178,6 +184,27 @@ test('newnote rejects a bad shared value and stores nothing', () => withRouter(a
     for (const shared of ['yes', 2, null]) {
         const res = await call('POST', '/newnote', { content: 'x', userid: 1, jobid: 1, shared });
         assert.strictEqual(res.status, 400);
+    }
+    assert.strictEqual(db.sqlite.prepare('SELECT COUNT(*) AS n FROM note').get().n, 3);
+}));
+
+test('newnote saves the note under the signed-in admin, not the userid in the body', () => withRouter(async (call, db) => {
+    const res = await call('POST', '/newnote', { content: 'spoof', userid: 1, jobid: 1 });
+    assert.strictEqual(res.status, 201);
+    const { id } = await res.json();
+    assert.strictEqual(db.sqlite.prepare('SELECT userid FROM note WHERE id = ?').get(id).userid, SIGNED_IN_ADMIN_ID);
+}));
+
+test('newnote without a userid answers 201 and saves it under the signed-in admin', () => withRouter(async (call, db) => {
+    const res = await call('POST', '/newnote', { content: 'no author', jobid: 1 });
+    assert.strictEqual(res.status, 201);
+    const { id } = await res.json();
+    assert.strictEqual(db.sqlite.prepare('SELECT userid FROM note WHERE id = ?').get(id).userid, SIGNED_IN_ADMIN_ID);
+}));
+
+test('newnote without content or jobid answers 400 and stores nothing', () => withRouter(async (call, db) => {
+    for (const body of [{ jobid: 1 }, { content: 'x' }]) {
+        assert.strictEqual((await call('POST', '/newnote', body)).status, 400);
     }
     assert.strictEqual(db.sqlite.prepare('SELECT COUNT(*) AS n FROM note').get().n, 3);
 }));

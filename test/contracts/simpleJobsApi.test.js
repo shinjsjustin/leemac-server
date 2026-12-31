@@ -5,15 +5,19 @@ const { start } = require('../helpers/server');
 const { adminToken, SESSION_HANDLER } = require('../helpers/session');
 
 const JOB = { id: 5, po_number: null };
+const noteInserts = [];
 const db = {
-    execute: async (sql) => {
+    execute: async (sql, params) => {
         if (/FROM auth_session/.test(sql)) return [SESSION_HANDLER.rows];
         if (/COUNT\(\*\) AS total FROM job/.test(sql)) return [[{ total: 0 }]];
         if (/^\s*SELECT job\.id, job\.job_number/.test(sql)) return [[]];
         if (/^SELECT id, po_number FROM job/.test(sql)) return [[JOB]];
         if (/^UPDATE job SET/.test(sql)) return [{ affectedRows: 1 }];
         if (/^SELECT company_id FROM job/.test(sql)) return [[{ company_id: 1 }]];
-        if (/^INSERT INTO note/.test(sql)) return [{ insertId: 9 }];
+        if (/^INSERT INTO note/.test(sql)) {
+            noteInserts.push(params);
+            return [{ insertId: 9 }];
+        }
         throw new Error(`unexpected sql: ${sql}`);
     },
 };
@@ -53,3 +57,28 @@ for (const [name, { method, path, body }] of Object.entries(contracts)) {
         }
     });
 }
+
+test('addJobNote body is inserted under the admin of the token, not the body userid', async () => {
+    const { method, path, body } = contracts.addJobNote;
+    const server = await start(makeApp());
+    const insertedUserid = async (id) => {
+        noteInserts.length = 0;
+        const res = await fetch(`${server.baseUrl}${path}`, {
+            method,
+            headers: {
+                Authorization: `Bearer ${adminToken({ id, email: 'a@x.com', name: 'A', access_level: ADMIN_LEVEL })}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+        });
+        assert.equal(res.status, 201);
+        return noteInserts[0][1];
+    };
+    try {
+        assert.equal(await insertedUserid(7), 7);
+        // The body says 7, so only another admin's token shows which one is used.
+        assert.equal(await insertedUserid(8), 8);
+    } finally {
+        await server.close();
+    }
+});

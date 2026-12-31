@@ -532,8 +532,8 @@ Route mounting (server.js):
 ================================================================================
 
   POST   /api/internal/notes/newnote
-         Create a new note for a job, linked to an admin user.
-         Body: { content, userid, jobid, partid (optional, links the note to a part),
+         Create a new note for a job. The author is the signed-in admin.
+         Body: { content, jobid, partid (optional, links the note to a part),
            shared (optional: true, false, 0 or 1; default 0) }
          Errors: 400 missing fields or bad shared value; 500.
          Affects: note
