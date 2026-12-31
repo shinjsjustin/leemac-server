@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db/db');
 const { periodIdForDate } = require('../lib/periodForDate');
+const { updateExpense } = require('../lib/expenseUpdate');
 
 // POST domain.com/api/internal/expenses/create
 // Create a new expense, optionally linked to jobs; linked to periodIds, or else the period holding expense_date.
@@ -63,7 +64,7 @@ router.post('/create', async (req, res) => {
 // PUT domain.com/api/internal/expenses/update/:id
 // Edit an existing expense's fields (description, vendor, amount, expense_date, category, notes).
 // Body: { description, vendor, amount, expense_date, category, notes }
-// Affects: expense table.
+// Affects: expense, expense_financial_period tables.
 router.put('/update/:id', async (req, res) => {
     const { id } = req.params;
     const { description, vendor, amount, expense_date, category, notes } = req.body;
@@ -76,14 +77,11 @@ router.put('/update/:id', async (req, res) => {
     const dateOnly = new Date(expense_date).toISOString().split('T')[0];
 
     try {
-        const [result] = await db.execute(
-            `UPDATE expense
-             SET description = ?, vendor = ?, amount = ?, expense_date = ?, category = ?, notes = ?
-             WHERE id = ?`,
-            [description, vendor ?? null, amount, dateOnly, category ?? null, notes ?? null, id]
-        );
+        const found = await updateExpense(db, id, {
+            description, vendor: vendor ?? null, amount, expense_date: dateOnly, category: category ?? null, notes: notes ?? null
+        });
 
-        if (result.affectedRows === 0) {
+        if (!found) {
             return res.status(404).json({ error: 'Expense not found' });
         }
 
