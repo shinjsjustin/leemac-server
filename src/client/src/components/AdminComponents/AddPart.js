@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { jwtDecode } from 'jwt-decode';
 import '../Styling/RequestTable.css';
+import '../Styling/QuoteRequestReview.css';
 import { apiFetch } from '../../api/apiFetch';
 import { uploadEach, refusedList } from './uploadFiles';
+import JoinPartWarning from './JoinPartWarning';
+import { JOIN, NEW_NUMBER } from './joinChoices';
+
+const OTHER_COMPANY_CODE = 'part_belongs_to_other_company';
+const FAILED_MESSAGE = 'The part was not added.';
 
 const AddPart = ({ jobId, onPartAdded }) => {
     const token = localStorage.getItem('token');
@@ -20,6 +26,12 @@ const AddPart = ({ jobId, onPartAdded }) => {
     const [finish, setFinish] = useState('');
     const [stock_size, setStockSize] = useState('');
     const [errors, setErrors] = useState({});
+    const [submitError, setSubmitError] = useState('');
+    // Set while the number belongs to another company: { companies, choice }.
+    const [refusal, setRefusal] = useState(null);
+    const numberInput = useRef(null);
+    // Parts this form created whose files are not uploaded yet: a retry finds them as existing.
+    const createdPartIds = useRef(new Set());
     
     // New states for part lookup
     const [searchTerm, setSearchTerm] = useState('');
@@ -57,11 +69,31 @@ const AddPart = ({ jobId, onPartAdded }) => {
         setFinish('');
         setStockSize('');
         setErrors({});
+        setSubmitError('');
+        setRefusal(null);
     };
 
-    const postRequest = async (e) => {
+    const changeNumber = (value) => {
+        setNumber(value);
+        setRefusal(null);
+    };
+
+    const pickNewNumber = () => {
+        setRefusal({ ...refusal, choice: NEW_NUMBER });
+        numberInput.current.focus();
+    };
+
+    const joinAnyway = () => {
+        setRefusal({ ...refusal, choice: JOIN });
+        postRequest(true);
+    };
+
+    const handleSubmit = (e) => {
         e.preventDefault();
-        
+        postRequest(refusal?.choice === JOIN);
+    };
+
+    const postRequest = async (joinExisting) => {
         // Validate form fields
         const newErrors = {};
         
@@ -89,6 +121,7 @@ const AddPart = ({ jobId, onPartAdded }) => {
         
         // Clear errors if validation passes
         setErrors({});
+        setSubmitError('');
     
         try {
             // 1. Create or find part
@@ -99,44 +132,58 @@ const AddPart = ({ jobId, onPartAdded }) => {
     
             const data = await response.json();
     
-            if (response.status === 200 || response.status === 201) {
-                const partId = data.id;
-                const isExisting = data.existing;
-    
-                // 2. Upload files only if the part was newly created
-                if (!isExisting && files.length > 0) {
-                    const refused = await uploadEach(`/internal/part/uploadblob?id=${partId}`, files);
-                    if (refused.length > 0) {
-                        alert(`These files were not saved. Add them on the part page.\n${refusedList(refused)}`);
-                    }
-                }
-    
-                // 3. Join part to job
-                await apiFetch('/internal/job/jobpartjoin', {
-                    method: 'POST',
-                    body: {
-                        jobId: jobId,
-                        partId: partId,
-                        quantity: quantity,
-                        price: unitPrice,
-                        rev: rev,
-                        details: details,
-                        material: material,
-                        finish: finish,
-                        stock_size: stock_size
-                    },
-                });
-    
-                if (onPartAdded) {
-                    onPartAdded({ id: partId, number, description });
-                }
-    
-                resetFields();
-            } else {
-                console.error(data);
+            if (!response.ok) {
+                setSubmitError(data.error || FAILED_MESSAGE);
+                return;
             }
+
+            const partId = data.id;
+            if (!data.existing) createdPartIds.current.add(partId);
+
+            // 2. Join part to job
+            const joinResponse = await apiFetch('/internal/job/jobpartjoin', {
+                method: 'POST',
+                body: {
+                    jobId: jobId,
+                    partId: partId,
+                    quantity: quantity,
+                    price: unitPrice,
+                    rev: rev,
+                    details: details,
+                    material: material,
+                    finish: finish,
+                    stock_size: stock_size,
+                    ...(joinExisting && { join_existing: true })
+                },
+            });
+
+            if (!joinResponse.ok) {
+                const refused = await joinResponse.json();
+                if (joinResponse.status === 409 && refused.code === OTHER_COMPANY_CODE) {
+                    setRefusal({ companies: refused.lines[0].companies, choice: null });
+                } else {
+                    setSubmitError(refused.error || FAILED_MESSAGE);
+                }
+                return;
+            }
+
+            // 3. Upload files only for a part this form created
+            if (createdPartIds.current.has(partId) && files.length > 0) {
+                const refused = await uploadEach(`/internal/part/uploadblob?id=${partId}`, files);
+                if (refused.length > 0) {
+                    alert(`These files were not saved. Add them on the part page.\n${refusedList(refused)}`);
+                }
+            }
+            createdPartIds.current.delete(partId);
+
+            if (onPartAdded) {
+                onPartAdded({ id: partId, number, description });
+            }
+
+            resetFields();
         } catch (e) {
             console.error('Error:', e);
+            setSubmitError(FAILED_MESSAGE);
         }
     };
 
@@ -159,7 +206,7 @@ const AddPart = ({ jobId, onPartAdded }) => {
 
     const selectPart = (part) => {
         setSelectedPart(part);
-        setNumber(part.number);
+        changeNumber(part.number);
         setDescription(part.description);
         setShowHistory(part.history.length > 0);
         setSearchResults([]);
@@ -279,12 +326,13 @@ const AddPart = ({ jobId, onPartAdded }) => {
                 </div>
             )}
 
-            <form className='container-form' onSubmit={postRequest}>
+            <form className='container-form' onSubmit={handleSubmit}>
                 <input
+                    ref={numberInput}
                     type='text'
                     placeholder='Part Number'
                     value={number}
-                    onChange={(e) => setNumber(e.target.value)}
+                    onChange={(e) => changeNumber(e.target.value)}
                     required
                 />
                 {errors.number && <div style={{ color: 'red', fontSize: '12px' }}>{errors.number}</div>}
@@ -386,6 +434,15 @@ const AddPart = ({ jobId, onPartAdded }) => {
                     </>
                 )}
                 
+                {refusal && (
+                    <JoinPartWarning
+                        companies={refusal.companies}
+                        choice={refusal.choice}
+                        onUseNewNumber={pickNewNumber}
+                        onJoin={joinAnyway}
+                    />
+                )}
+                {submitError && <div style={{ color: 'red', fontSize: '12px' }}>{submitError}</div>}
                 <button type='submit'>Add Part</button>
             </form>
         </div>

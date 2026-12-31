@@ -1,0 +1,12 @@
+{
+  "join": {
+    "method": "POST",
+    "path": "/internal/job/jobpartjoin",
+    "body": { "jobId": 1, "partId": 3, "quantity": "2", "price": "3", "rev": "", "details": "", "material": "", "finish": "", "stock_size": "" }
+  },
+  "joinAnyway": {
+    "method": "POST",
+    "path": "/internal/job/jobpartjoin",
+    "body": { "jobId": 1, "partId": 3, "quantity": "2", "price": "3", "rev": "", "details": "", "material": "", "finish": "", "stock_size": "", "join_existing": true }
+  }
+}
