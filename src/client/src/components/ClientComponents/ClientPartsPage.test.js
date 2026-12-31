@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { render } from '../../testUtils/render';
 import ClientPartsPage from './ClientPartsPage';
-import { listParts, getPart, fetchDrawingUrl } from '../../api/portalApi';
+import { listParts, getPart, fetchDrawingUrl, formatDate } from '../../api/portalApi';
 import { listNotes } from '../../api/portalNotesApi';
 import { listLists, listSharedLists, createList, deleteList, addPartsToList, removePartsFromList } from '../../api/portalListsApi';
 import ListRequestForm from './ListRequestForm';
@@ -14,7 +14,7 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [mockParams],
 }));
 jest.mock('../../api/portalApi', () => ({
-  listParts: jest.fn(), getPart: jest.fn(), fetchDrawingUrl: jest.fn(), formatDate: () => '10/29/2026',
+  listParts: jest.fn(), getPart: jest.fn(), fetchDrawingUrl: jest.fn(), formatDate: jest.fn(),
 }));
 jest.mock('../../api/portalNotesApi', () => ({ listNotes: jest.fn(), addNote: jest.fn() }));
 jest.mock('../../api/portalListsApi', () => ({
@@ -72,6 +72,7 @@ beforeEach(() => {
   window.matchMedia = jest.fn((query) => ({ matches: isPhone && query === '(max-width: 599px)' }));
   sessionStorage.clear();
   mockNavigate.mockClear();
+  formatDate.mockReset().mockReturnValue('10/29/2026');
   listParts.mockReset().mockResolvedValue(result([part(1), part(2), part(3)]));
   getPart.mockReset().mockReturnValue(new Promise(() => {}));
   listLists.mockReset().mockResolvedValue(result([list(5, 'Rush', [3, 1])]));
@@ -406,6 +407,20 @@ describe('ClientPartsPage selection bar', () => {
     ]);
     expect(c.querySelector('.stub-request-form').textContent).toBe('Form Quote request 10/29/2026');
     expect(selbar(c)).toBeNull();
+  });
+
+  it('names a late-evening quote list with the local day, not the UTC day', async () => {
+    createList.mockResolvedValue(failure);
+    const c = await mount();
+    click(check(c, 2));
+    jest.useFakeTimers().setSystemTime(new Date(2026, 11, 31, 23, 30));
+    try {
+      click(buttonByText(selbar(c), 'Request a quote'));
+    } finally {
+      jest.useRealTimers();
+    }
+    await flush();
+    expect(formatDate).toHaveBeenCalledWith('2026-12-31');
   });
 
   it('keeps the selection and adds nothing when createList fails', async () => {

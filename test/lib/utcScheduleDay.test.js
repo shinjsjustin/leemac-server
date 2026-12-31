@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { makeFakeDb } = require('../helpers/fakeDb');
 const { dueFlag } = require('../../src/lib/shopStages');
-const { getWindow } = require('../../src/lib/portalSchedule');
+const { getSchedule, getWindow } = require('../../src/lib/portalSchedule');
 const { getOverview } = require('../../src/lib/portalOverview');
 
 // 23:30 on Thursday 2026-12-31 Pacific, already 2027-01-01 in UTC.
@@ -32,4 +32,17 @@ test('overview headline counts a job due that Pacific day as next_due and due so
     assert.strictEqual(headline.next_due, '2026-12-31');
     assert.strictEqual(headline.due_soon, 1);
     assert.strictEqual(headline.overdue, 0);
+});
+
+test('a job with no PO date is in the schedule window by the Pacific day it was created', async () => {
+    // The window is 2026-12-21 to 2027-01-18; 00:30 UTC is still the previous Pacific day.
+    const rows = [
+        { id: 1, job_number: 'BEFORE', company_id: 5, created_at: new Date('2026-12-21T00:30:00Z') },
+        { id: 2, job_number: 'LAST-DAY', company_id: 5, created_at: new Date('2027-01-19T00:30:00Z') },
+    ];
+    const db = makeFakeDb([{ match: /j\.company_id = \?/, rows }]);
+
+    const { timeline } = await getSchedule(db, { id: 1, company_id: 5 }, NOW);
+
+    assert.deepStrictEqual(timeline.map((entry) => entry.job_number), ['LAST-DAY']);
 });

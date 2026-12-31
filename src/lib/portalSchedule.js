@@ -1,3 +1,4 @@
+const { businessDay } = require('./businessDay');
 const { isChargeLine } = require('./chargeLines');
 const { clientJobStage, dueFlag, stageOf, stageIndex, stageLabel, dayNumber, todayNumber } = require('./shopStages');
 
@@ -39,8 +40,10 @@ async function loadJobs(db, where, params) {
 }
 
 const overlaps = (job, window) => {
-    const start = dayNumber(job.po_date || job.created_at);
-    const end = dayNumber(job.ship_date || job.due_date || job.po_date || job.created_at);
+    // created_at is an instant, unlike the stored dates, so take its day in the shop's zone.
+    const createdDay = job.created_at instanceof Date ? businessDay(job.created_at) : job.created_at;
+    const start = dayNumber(job.po_date || createdDay);
+    const end = dayNumber(job.ship_date || job.due_date || job.po_date || createdDay);
     return start <= dayNumber(window.end) && end >= dayNumber(window.start);
 };
 

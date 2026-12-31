@@ -5,6 +5,7 @@ import PortalMessage from './PortalMessage';
 import PartWall from './PartWall';
 import PartListsPanel from './PartListsPanel';
 import ListRequestForm from './ListRequestForm';
+import { localDay } from '../localDay';
 import { listParts, formatDate } from '../../api/portalApi';
 import { listNotes } from '../../api/portalNotesApi';
 import {
@@ -177,7 +178,7 @@ const ClientPartsPage = () => {
     };
 
     const requestQuote = async () => {
-        const created = await writeList(() => createList(`Quote request ${formatDate(new Date().toISOString())}`));
+        const created = await writeList(() => createList(`Quote request ${formatDate(localDay())}`));
         if (!created) return;
         const filled = await writeList(() => addPartsToList(created.id, selectedIds));
         if (!filled) {
