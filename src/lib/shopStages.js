@@ -1,3 +1,5 @@
+const { businessDay } = require('./businessDay');
+
 const STAGES = [
     { key: 'quoted', label: 'Quoted' },
     { key: 'in_shop', label: 'In the shop' },
@@ -58,6 +60,9 @@ const dayNumber = (value) => {
     return Date.UTC(y, m - 1, d) / MS_PER_DAY;
 };
 
+// Today in the shop's zone; dayNumber alone would read an instant in the server's zone.
+const todayNumber = (now) => dayNumber(businessDay(now));
+
 const jobStage = (job, starStatuses) => {
     if (starStatuses.length) {
         return starStatuses.map(stageOf).reduce((a, b) => (stageIndex(b) < stageIndex(a) ? b : a));
@@ -88,9 +93,9 @@ const clientJobStage = (job, starStatuses) => {
 
 const dueFlag = (job, stage, now) => {
     if (job.ship_date || !job.due_date || stageIndex(stage) >= DONE_INDEX) return null;
-    const daysAhead = dayNumber(job.due_date) - dayNumber(now);
+    const daysAhead = dayNumber(job.due_date) - todayNumber(now);
     if (daysAhead < 0) return 'overdue';
     return daysAhead <= DUE_SOON_DAYS ? 'due_soon' : null;
 };
 
-module.exports = { STAGES, stageOf, stageIndex, stageLabel, dayNumber, jobStage, clientJobStage, clientPartStage, dueFlag };
+module.exports = { STAGES, stageOf, stageIndex, stageLabel, dayNumber, todayNumber, jobStage, clientJobStage, clientPartStage, dueFlag };

@@ -1,5 +1,5 @@
 const { isChargeLine } = require('./chargeLines');
-const { clientJobStage, dueFlag, stageOf, stageIndex, stageLabel, dayNumber } = require('./shopStages');
+const { clientJobStage, dueFlag, stageOf, stageIndex, stageLabel, dayNumber, todayNumber } = require('./shopStages');
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const WINDOW_DAYS = 28;
@@ -10,7 +10,7 @@ const DAYS_FROM_THURSDAY_TO_MONDAY = 3; // day 0 (1970-01-01) was a Thursday
 const dayString = (day) => new Date(day * MS_PER_DAY).toISOString().slice(0, 10);
 
 function getWindow(now) {
-    const today = dayNumber(now);
+    const today = todayNumber(now);
     const start = today - ((today + DAYS_FROM_THURSDAY_TO_MONDAY) % 7) - 7;
     return { start: dayString(start), end: dayString(start + WINDOW_DAYS) };
 }

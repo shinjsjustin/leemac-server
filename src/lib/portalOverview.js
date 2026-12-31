@@ -1,6 +1,6 @@
 const { isChargeLine } = require('./chargeLines');
 const { listJobs } = require('./portal');
-const { stageOf, stageIndex, stageLabel, dayNumber, clientJobStage, clientPartStage, dueFlag } = require('./shopStages');
+const { stageOf, stageIndex, stageLabel, dayNumber, todayNumber, clientJobStage, clientPartStage, dueFlag } = require('./shopStages');
 const { listLists } = require('./partLists');
 const { listRequests } = require('./quoteRequests');
 
@@ -86,7 +86,7 @@ function buildHeadline(rows, now) {
         active_jobs: 0, due_soon: 0, overdue: 0, on_time_rate: null, parts_in_shop: 0,
         next_due: null, shipped_on_time: 0, shipped_total: 0,
     };
-    const today = dayNumber(now);
+    const today = todayNumber(now);
     for (const { job, statuses } of jobs.values()) {
         if (!job.ship_date) {
             headline.active_jobs += 1;
