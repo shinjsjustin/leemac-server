@@ -27,6 +27,9 @@ describe('calls', () => {
     ['checkMatches', () => checkMatches(4, [{ id: 1, part_number: 'A1' }]),
       ['/internal/quote-requests/4/check', { method: 'POST', body: { lines: [{ id: 1, part_number: 'A1' }] } }]],
     ['createJob', () => createJob(4), ['/internal/quote-requests/4/job', { method: 'POST' }]],
+    ['createJob with no choices', () => createJob(4, []), ['/internal/quote-requests/4/job', { method: 'POST' }]],
+    ['createJob with choices', () => createJob(4, [{ id: 1, join_existing: true }]),
+      ['/internal/quote-requests/4/job', { method: 'POST', body: { lines: [{ id: 1, join_existing: true }] } }]],
     ['removeLine', () => removeLine('a/b', 'c/d'),
       ['/internal/quote-requests/a%2Fb/lines/c%2Fd', { method: 'DELETE' }]],
   ])('%s uses the right method and path and returns data', async (_name, call, args) => {
@@ -64,6 +67,12 @@ describe('errors', () => {
       ok: false,
       error: { kind: 'invalid', message: 'Something went wrong. Please try again.' },
     });
+  });
+
+  test('a 409 about another company keeps its lines', async () => {
+    const lines = [{ index: 0, line_id: 31, part_number: 'A-1', part_id: 18, companies: ['Acme'] }];
+    apiFetch.mockResolvedValue(respond(409, { error: 'Taken', code: 'part_belongs_to_other_company', lines }));
+    expect(await createJob(1)).toEqual({ ok: false, error: { kind: 'invalid', message: 'Taken', lines } });
   });
 
   test('network failure gives kind error', async () => {

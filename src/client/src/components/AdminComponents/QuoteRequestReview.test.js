@@ -155,7 +155,7 @@ test('create job saves, creates the job and navigates to it', async () => {
   api.createJob.mockResolvedValue({ ok: true, data: { id: 42, job_number: 'J42' } });
   await click('Create job');
   expect(api.saveReview).toHaveBeenCalledTimes(1);
-  expect(api.createJob).toHaveBeenCalledWith('7');
+  expect(api.createJob).toHaveBeenCalledWith('7', []);
   expect(mockNavigate).toHaveBeenCalledWith('/job/42');
 });
 
@@ -385,5 +385,77 @@ describe('lazy PDF previews', () => {
     view.unmount();
     view = null;
     expect(global.URL.revokeObjectURL.mock.calls.map((c) => c[0]).sort()).toEqual(['blob:l', 'blob:p']);
+  });
+});
+
+describe('parts that belong to another company', () => {
+  const two = () => review({ lines: [line(), line({ id: 12, part_number: 'B2' })] });
+  const refusal = (lineId, partNumber) => ({ line_id: lineId, part_number: partNumber, companies: ['Bolt Co'] });
+  const conflict = (...lines) => ({ ok: false, error: { kind: 'invalid', message: 'Taken', lines } });
+  const created = { ok: true, data: { id: 42 } };
+  const type = async (lineId, value) => {
+    const input = view.container.querySelector(`#review-${lineId}-part_number`);
+    await act(async () => { Simulate.change(input, { target: { value } }); });
+  };
+  const warnings = () => view.container.textContent.split('This part number belongs to').length - 1;
+  // The server saves what it is sent.
+  const open = async (data, ...results) => {
+    await mount(data);
+    api.saveReview.mockImplementation(async (_id, sent) => ({
+      ok: true,
+      data: { ...data, lines: data.lines.map((l) => ({ ...l, ...sent.find((one) => one.id === l.id) })) },
+    }));
+    results.forEach((result) => api.createJob.mockResolvedValueOnce(result));
+    await click('Create job');
+  };
+
+  test('warns on the listed lines only and waits for a choice before sending again', async () => {
+    await open(two(), conflict(refusal(12, 'B2')), created);
+    expect(warnings()).toBe(1);
+    expect(view.container.textContent).toContain('Taken');
+    await click('Create job');
+    expect(api.createJob).toHaveBeenCalledTimes(1);
+    await click('Join anyway');
+    await click('Create job');
+    expect(api.createJob).toHaveBeenLastCalledWith('7', [{ id: 12, join_existing: true }]);
+    expect(mockNavigate).toHaveBeenCalledWith('/job/42');
+  });
+
+  test('changing the number after Join anyway drops the choice', async () => {
+    await open(two(), conflict(refusal(11, 'A1')), created);
+    await click('Join anyway');
+    await type(11, 'N9');
+    await type(11, 'A1');
+    await click('Create job');
+    expect(api.createJob).toHaveBeenCalledTimes(1);
+    await type(11, 'N9');
+    await click('Create job');
+    expect(api.createJob).toHaveBeenLastCalledWith('7', [{ id: 11, use_new_number: true }]);
+  });
+
+  test('Use a new number on a saved-list line saves the typed number, then sends use_new_number', async () => {
+    const saved = review({ lines: [line({ source_part_id: 3, source_part_number: 'A1' })] });
+    await open(saved, conflict(refusal(11, 'A1')), created);
+    await click('Use a new number');
+    await click('Create job');
+    expect(api.createJob).toHaveBeenCalledTimes(1);
+    await type(11, 'N9');
+    await click('Create job');
+    expect(api.saveReview.mock.calls.at(-1)[1][0].part_number).toBe('N9');
+    expect(api.createJob).toHaveBeenLastCalledWith('7', [{ id: 11, use_new_number: true }]);
+    expect(api.saveReview.mock.invocationCallOrder.at(-1)).toBeLessThan(api.createJob.mock.invocationCallOrder.at(-1));
+  });
+
+  test('keeps earlier choices when a second refusal names other lines', async () => {
+    await open(two(), conflict(refusal(11, 'A1')), conflict(refusal(12, 'B2')), created);
+    await click('Join anyway');
+    await click('Create job');
+    const joins = [...view.container.querySelectorAll('button')].filter((b) => b.textContent === 'Join anyway');
+    expect(joins).toHaveLength(2);
+    await act(async () => { joins[1].click(); });
+    await click('Create job');
+    expect(api.createJob).toHaveBeenLastCalledWith('7', [
+      { id: 11, join_existing: true }, { id: 12, join_existing: true },
+    ]);
   });
 });

@@ -5,6 +5,7 @@ const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
 const INVALID_STATUSES = [400, 409];
 const DENIED_STATUSES = [401, 403];
 const NOT_FOUND_STATUS = 404;
+const OWNERSHIP_CODE = 'part_belongs_to_other_company';
 const STATUS_LABELS = {
   sent: 'Sent',
   in_review: 'In review',
@@ -17,7 +18,8 @@ async function failure(response) {
   if (INVALID_STATUSES.includes(response.status)) {
     const body = await response.json().catch(() => null);
     const message = typeof body?.error === 'string' && body.error ? body.error : GENERIC_MESSAGE;
-    return { ok: false, error: { kind: 'invalid', message } };
+    const lines = body?.code === OWNERSHIP_CODE ? { lines: body.lines } : {};
+    return { ok: false, error: { kind: 'invalid', message, ...lines } };
   }
   let kind = 'error';
   if (DENIED_STATUSES.includes(response.status)) kind = 'denied';
@@ -44,7 +46,8 @@ export const listInbox = (status) =>
 export const getReview = (id) => call(`/${enc(id)}`, { method: 'GET' });
 export const saveReview = (id, lines) => call(`/${enc(id)}`, { method: 'PUT', body: { lines } });
 export const checkMatches = (id, lines) => call(`/${enc(id)}/check`, { method: 'POST', body: { lines } });
-export const createJob = (id) => call(`/${enc(id)}/job`, { method: 'POST' });
+export const createJob = (id, lines) =>
+  call(`/${enc(id)}/job`, { method: 'POST', ...(lines?.length && { body: { lines } }) });
 export const removeLine = (id, lineId) => call(`/${enc(id)}/lines/${enc(lineId)}`, { method: 'DELETE' });
 
 /** Resolves a blob URL for previewing a request file. The caller revokes it. */

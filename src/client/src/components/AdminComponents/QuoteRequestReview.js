@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../AdminLayout/AdminLayout';
 import ReviewGrid from './ReviewGrid';
+import { recordRefusals, setChoice, dropStaleChoices, undecidedLineIds, choiceBody } from './joinChoices';
 import RequestInboxRail from '../QuoteRequests/RequestInboxRail';
 import PriceSheet from '../QuoteRequests/PriceSheet';
 import { fetchAdminDrawingUrl } from '../../api/adminDrawing';
@@ -42,6 +43,7 @@ const QuoteRequestReview = () => {
     const [lines, setLines] = useState([]);
     const [matches, setMatches] = useState({});
     const [lineErrors, setLineErrors] = useState({});
+    const [refusals, setRefusals] = useState({});
     const [error, setError] = useState('');
     const [isSaved, setIsSaved] = useState(false);
     const [isBusy, setIsBusy] = useState(false);
@@ -64,6 +66,10 @@ const QuoteRequestReview = () => {
         });
         return () => { isCurrent = false; };
     }, [id]);
+
+    useEffect(() => {
+        setRefusals((current) => dropStaleChoices(current, lines));
+    }, [lines]);
 
     useEffect(() => {
         const urls = urlsRef.current;
@@ -130,6 +136,9 @@ const QuoteRequestReview = () => {
 
     const handleCreateJob = () => run(async () => {
         const problems = {};
+        undecidedLineIds(refusals, lines).forEach((lineId) => {
+            problems[lineId] = 'Use a new number or join anyway.';
+        });
         lines.forEach((line) => {
             const problem = lineProblem(line);
             if (problem) problems[line.id] = problem;
@@ -138,8 +147,12 @@ const QuoteRequestReview = () => {
         if (Object.keys(problems).length) return;
         if (!(await save())) return;
         setIsSaved(false);
-        const result = await createJob(id);
-        if (!result.ok) return setError(result.error.message);
+        const result = await createJob(id, choiceBody(refusals, lines));
+        if (!result.ok) {
+            const refused = result.error.lines;
+            if (refused) setRefusals((current) => recordRefusals(current, refused, lines));
+            return setError(result.error.message);
+        }
         navigate(`/job/${result.data.id}`);
     });
 
@@ -217,6 +230,8 @@ const QuoteRequestReview = () => {
                     onOpenPartFile={openPartFile}
                     onRemoveLine={handleRemoveLine}
                     onFillLine={handleFill}
+                    refusals={refusals}
+                    onJoinChoice={(lineId, choice) => setRefusals((current) => setChoice(current, lineId, choice))}
                     readOnly={isReadOnly}
                 />
                 {error && <div className='review-error'>{error}</div>}

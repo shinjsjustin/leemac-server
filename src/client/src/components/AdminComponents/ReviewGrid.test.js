@@ -301,3 +301,40 @@ describe('lazy PDF previews', () => {
     expect(observers).toHaveLength(0);
   });
 });
+
+describe('refused part numbers', () => {
+  const entry = { companies: ['Acme', 'Bolt Co'], refused: 'A1', typed: 'A1', choice: null, wasNew: false };
+  const named = (container, text) => [...container.querySelectorAll('button')].find((b) => b.textContent === text);
+
+  test('warns on the refused line only, naming every company', () => {
+    const view = mount({ lines: [LINE, { ...LINE, id: 8 }], refusals: { 7: entry } });
+    const text = view.container.textContent;
+    const sentence = 'This part number belongs to Acme and Bolt Co. If you join it, both clients can see its drawings.';
+    expect(text.split(sentence)).toHaveLength(2);
+    view.unmount();
+  });
+
+  test('Join anyway and Use a new number report the choice, and the latter focuses the number field', () => {
+    const onJoinChoice = jest.fn();
+    const view = mount({ refusals: { 7: entry }, onJoinChoice });
+    document.body.appendChild(view.container);
+    act(() => Simulate.click(named(view.container, 'Join anyway')));
+    expect(onJoinChoice).toHaveBeenLastCalledWith(7, 'join');
+    act(() => Simulate.click(named(view.container, 'Use a new number')));
+    expect(onJoinChoice).toHaveBeenLastCalledWith(7, 'new');
+    expect(document.activeElement.id).toBe('review-7-part_number');
+    view.unmount();
+    view.container.remove();
+  });
+
+  test('hides the Edited from warning on a saved-list line using a new number', () => {
+    const line = { ...LINE, source_part_id: 3, source_part_number: 'P-1', part_number: 'E-5' };
+    const refused = { ...entry, refused: 'P-1', typed: 'E-5' };
+    const asked = mount({ lines: [line], refusals: { 7: refused } });
+    expect(asked.container.textContent).toContain('Edited from P-1');
+    asked.unmount();
+    const chosen = mount({ lines: [line], refusals: { 7: { ...refused, choice: 'new' } } });
+    expect(chosen.container.textContent).not.toContain('Edited from');
+    chosen.unmount();
+  });
+});

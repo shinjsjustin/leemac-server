@@ -16,7 +16,21 @@
     "path": "/internal/quote-requests/5/check",
     "body": { "lines": [{ "id": 10, "part_number": "P-1" }] }
   },
-  "createJob": { "args": [5], "method": "POST", "path": "/internal/quote-requests/5/job", "body": null },
+  "createJob": [
+    { "args": [5], "method": "POST", "path": "/internal/quote-requests/5/job", "body": null },
+    {
+      "args": [5, [{ "id": 10, "join_existing": true }]],
+      "method": "POST",
+      "path": "/internal/quote-requests/5/job",
+      "body": { "lines": [{ "id": 10, "join_existing": true }] }
+    },
+    {
+      "args": [5, [{ "id": 10, "use_new_number": true }]],
+      "method": "POST",
+      "path": "/internal/quote-requests/5/job",
+      "body": { "lines": [{ "id": 10, "use_new_number": true }] }
+    }
+  ],
   "removeLine": { "args": [5, 10], "method": "DELETE", "path": "/internal/quote-requests/5/lines/10", "body": null },
   "fetchRequestFileUrl": { "args": [5, 20], "method": "GET", "path": "/internal/quote-requests/5/files/20", "body": null }
 }

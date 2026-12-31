@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { PdfThumbnail } from '../PdfImage';
 import { fillFromPart, fillFromJob } from './reviewFill';
+import JoinPartWarning from './JoinPartWarning';
+import { JOIN, NEW_NUMBER, isAsking, isUsingNewNumber } from './joinChoices';
 import '../Styling/QuoteRequestReview.css';
 
 const FIELDS = [
@@ -46,7 +48,7 @@ const PreviewBox = ({ kind, file, url, onNeedPreview, onOpenPreview }) => {
 };
 
 // previews maps "kind:fileId" to a blob url, or null when its fetch failed.
-const ReviewGrid = ({ lines, onChange, matches = {}, errors = {}, previews = {}, onOpenFile, onOpenPartFile, onNeedPreview, onOpenPreview, onRemoveLine, onFillLine, readOnly = false }) => {
+const ReviewGrid = ({ lines, onChange, matches = {}, errors = {}, previews = {}, onOpenFile, onOpenPartFile, onNeedPreview, onOpenPreview, onRemoveLine, onFillLine, refusals = {}, onJoinChoice, readOnly = false }) => {
     const updateLine = (lineId, changes) =>
         onChange(lines.map((line) => (line.id === lineId ? { ...line, ...changes } : line)));
 
@@ -104,7 +106,26 @@ const ReviewGrid = ({ lines, onChange, matches = {}, errors = {}, previews = {},
     };
 
     const isEdited = (line) =>
-        Boolean(line.source_part_id) && (line.part_number ?? '') !== line.source_part_number;
+        Boolean(line.source_part_id) && (line.part_number ?? '') !== line.source_part_number
+        && !(refusals[line.id] && isUsingNewNumber(refusals[line.id], line));
+
+    const pickNewNumber = (lineId) => {
+        onJoinChoice(lineId, NEW_NUMBER);
+        document.getElementById(`review-${lineId}-part_number`).focus();
+    };
+
+    const renderJoinWarning = (line) => {
+        const refusal = refusals[line.id];
+        if (readOnly || !refusal || !isAsking(refusal, line)) return null;
+        return (
+            <JoinPartWarning
+                companies={refusal.companies}
+                choice={refusal.choice}
+                onUseNewNumber={() => pickNewNumber(line.id)}
+                onJoin={() => onJoinChoice(line.id, JOIN)}
+            />
+        );
+    };
 
     const renderField = (line, field) => {
         const id = `review-${line.id}-${field.key}`;
@@ -159,6 +180,7 @@ const ReviewGrid = ({ lines, onChange, matches = {}, errors = {}, previews = {},
                             Edited from {line.source_part_number}. The job will use the original part {line.source_part_number}; remove this line to drop it.
                         </div>
                     )}
+                    {renderJoinWarning(line)}
                     {!readOnly && (
                         <button type="button" onClick={() => onRemoveLine(line.id)}>Remove line</button>
                     )}

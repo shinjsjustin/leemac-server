@@ -40,6 +40,14 @@
   color: #8a5a00;
 }
 
+.join-warning button {
+  margin-left: 6px;
+}
+
+.join-warning button[aria-pressed='true'] {
+  font-weight: bold;
+}
+
 .review-match-label {
   font-weight: bold;
   margin-right: 6px;
