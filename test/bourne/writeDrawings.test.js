@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const express = require('express');
 const { start } = require('../helpers/server');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
 const { createWriteLimiter } = require('../../src/middleware/isBourneWrite');
 const { createBourneWriteRouter } = require('../../src/routes/bourne/write');
 
@@ -16,15 +17,14 @@ afterEach(() => {
 });
 
 const wait = () => new Promise((r) => setTimeout(r, 50));
-async function call(handlers, form, { key = KEY } = {}) {
-    const db = makeFakeTxDb(handlers);
+async function call(handlers, form, { key = KEY, db = makeFakeTxDb(handlers), job = 3 } = {}) {
     const app = express();
     app.use(express.json());
     app.use('/w', createBourneWriteRouter({ db, limiter: createWriteLimiter({ max: 1000 }) }));
     const s = await start(app);
     try {
         const headers = key ? { 'X-Bourne-Key': key } : {};
-        const res = await fetch(`${s.baseUrl}/w/jobs/3/drawings`, { method: 'POST', headers, body: form });
+        const res = await fetch(`${s.baseUrl}/w/jobs/${job}/drawings`, { method: 'POST', headers, body: form });
         const json = await res.json();
         await wait();
         return { status: res.status, json, calls: db.calls };
@@ -105,4 +105,35 @@ test('drawing answers 500 when the database fails', async () => {
     const r = await call([JOB, { match: /INSERT IGNORE INTO part/, error: new Error('boom') }], form({ drawing: 'a.pdf' }));
     assert.strictEqual(r.status, 500);
     assert.deepStrictEqual(r.json, { error: 'Failed to add drawing' });
+});
+
+// Job 1 is company 5's; part A-3 has only been used by company 6 (Acme).
+function sharedPartDb() {
+    const db = makePartOwnershipDb();
+    db.sqlite.exec(`
+        CREATE TABLE bourne_write_log (actor, method, path, status, accepted, ip, request_summary);
+        INSERT INTO company (id, name) VALUES (5, 'Mine'), (6, 'Acme');
+        UPDATE job SET company_id = 5 WHERE id = 1;
+        INSERT INTO job (id, job_number, company_id) VALUES (2, '41', 6);
+        INSERT INTO job_part (id, job_id, part_id, quantity, price) VALUES (21, 2, 3, 1, 1);
+    `);
+    return db;
+}
+const REFUSAL = {
+    error: 'Part A-3 belongs to Acme. Use a different number or join anyway.',
+    code: 'part_belongs_to_other_company',
+    lines: [{ index: 0, part_number: 'A-3', part_id: 3, companies: ['Acme'] }],
+};
+
+test("drawing answers 409 for another company's part, then joins on the text true", async () => {
+    const db = sharedPartDb();
+    const fields = { part_number: 'A-3' };
+    const refused = await call([], form({ drawing: 'a.pdf', fields }), { db, job: 1 });
+    assert.strictEqual(refused.status, 409);
+    assert.deepStrictEqual(refused.json, REFUSAL);
+    assert.strictEqual(db.sqlite.prepare('SELECT COUNT(*) AS n FROM uploaded_files').get().n, 0);
+
+    const joined = await call([], form({ drawing: 'a.pdf', fields: { ...fields, join_existing: 'true' } }), { db, job: 1 });
+    assert.strictEqual(joined.status, 201);
+    assert.strictEqual(joined.json.part_created, false);
 });

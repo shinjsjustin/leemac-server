@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
+const { PartOwnershipError } = require('../../src/lib/partOwnership');
 const { JobPartError, addPartToJob, updateJobPart, removeJobPart } = require('../../src/lib/jobParts');
 
 const sqlCalls = (db, re) => db.calls.filter((c) => c.sql && re.test(c.sql));
@@ -123,4 +125,51 @@ test('removeJobPart rolls back and releases when a delete fails', async () => {
     const db = makeFakeTxDb([jobPartRow, { match: /DELETE FROM job_part/, error: boom }]);
     await assert.rejects(removeJobPart(db, 7, 5), boom);
     assert.deepStrictEqual(txLog(db), ['beginTransaction', 'rollback', 'release']);
+});
+
+// Job 1 is company 5's; part A-3 has only been used by company 6 (Acme).
+function sharedPartDb() {
+    const db = makePartOwnershipDb();
+    db.sqlite.exec(`
+        INSERT INTO company (id, name) VALUES (5, 'Mine'), (6, 'Acme');
+        UPDATE job SET company_id = 5 WHERE id = 1;
+        INSERT INTO job (id, job_number, company_id) VALUES (2, '41', 6);
+        INSERT INTO job_part (id, job_id, part_id, quantity, price) VALUES (21, 2, 3, 1, 1);
+    `);
+    return db;
+}
+const snapshot = (db) => ['job', 'job_part', 'part', 'uploaded_files']
+    .map((t) => db.sqlite.prepare(`SELECT * FROM ${t} ORDER BY id`).all().map((r) => ({ ...r })));
+const REFUSAL = {
+    error: 'Part A-3 belongs to Acme. Use a different number or join anyway.',
+    code: 'part_belongs_to_other_company',
+    lines: [{ index: 0, part_number: 'A-3', part_id: 3, companies: ['Acme'] }],
+};
+
+for (const [name, ref] of [['part_number', { part_number: 'a-3' }], ['part_id', { part_id: 3 }]]) {
+    test(`addPartToJob by ${name} refuses another company's part and changes nothing`, async () => {
+        const db = sharedPartDb();
+        const before = snapshot(db);
+        for (const join_existing of [undefined, false, 'false']) {
+            await assert.rejects(
+                addPartToJob(db, 1, { ...ref, description: 'Bracket', quantity: 2, join_existing }),
+                (e) => e instanceof PartOwnershipError && e.status === 409
+                    && JSON.stringify(e.body) === JSON.stringify(REFUSAL)
+            );
+        }
+        assert.deepStrictEqual(snapshot(db), before);
+    });
+
+    test(`addPartToJob by ${name} joins when join_existing is true`, async () => {
+        const db = sharedPartDb();
+        const result = await addPartToJob(db, 1, { ...ref, quantity: 2, join_existing: true });
+        assert.strictEqual(result.part_id, 3);
+        assert.deepStrictEqual(Object.keys(result), ['job_part_id', 'part_id']);
+    });
+}
+
+test('addPartToJob does not ask about a part for a job that is missing', async () => {
+    const db = sharedPartDb();
+    const result = await addPartToJob(db, 99, { part_number: 'A-3', quantity: 1 });
+    assert.strictEqual(result.part_id, 3);
 });

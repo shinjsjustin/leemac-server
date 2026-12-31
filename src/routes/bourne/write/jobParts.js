@@ -2,6 +2,7 @@ const { JobPartError, addPartToJob, updateJobPart, removeJobPart } = require('..
 const { JobStarError, starJobPart, unstarJobPart } = require('../../../lib/jobStars');
 const { DetailsError, updateJobDetails, updatePartDetails } = require('../../../lib/jobDetails');
 const { JobNoteError, addBourneNote } = require('../../../lib/jobNotes');
+const { PartOwnershipError } = require('../../../lib/partOwnership');
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -22,6 +23,7 @@ function handle(failure, action, successStatus = HTTP_OK) {
             const { status = successStatus, body } = await action(req);
             res.status(status).json(body);
         } catch (e) {
+            if (e instanceof PartOwnershipError) return res.status(e.status).json(e.body);
             if (LIB_ERRORS.some((E) => e instanceof E)) return res.status(e.status).json({ error: e.message });
             console.error(e);
             res.status(HTTP_SERVER_ERROR).json({ error: failure });

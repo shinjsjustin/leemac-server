@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
+const { PartOwnershipError } = require('../../src/lib/partOwnership');
 const { addDrawingPartToJob } = require('../../src/lib/jobDrawings');
 const { JobPartError } = require('../../src/lib/jobParts');
 
@@ -91,4 +93,42 @@ test('rolls back and releases when a write fails', async () => {
     await assert.rejects(addDrawingPartToJob(db, 3, body(), files()), boom);
     const tx = db.calls.filter((c) => c.tx).map((c) => c.tx);
     assert.deepStrictEqual(tx, ['beginTransaction', 'rollback', 'release']);
+});
+
+
+// Job 1 is company 5's; part A-3 is a fee line used only by company 6.
+function sharedPartDb() {
+    const db = makePartOwnershipDb();
+    db.sqlite.exec(`
+        INSERT INTO company (id, name) VALUES (5, 'Mine'), (6, 'Acme');
+        UPDATE job SET company_id = 5 WHERE id = 1;
+        INSERT INTO job (id, job_number, company_id) VALUES (2, '41', 6);
+        INSERT INTO job_part (id, job_id, part_id, quantity, price, details) VALUES (21, 2, 3, 1, 1, '*Fee');
+    `);
+    return db;
+}
+const snapshot = (db) => ['job', 'job_part', 'part', 'uploaded_files']
+    .map((t) => db.sqlite.prepare(`SELECT * FROM ${t} ORDER BY id`).all().map((r) => ({ ...r })));
+const refused = (e) => e instanceof PartOwnershipError && e.body.lines[0].index === 0;
+
+test("refuses a drawing for another company's part and changes nothing", async () => {
+    const db = sharedPartDb();
+    const before = snapshot(db);
+    for (const join_existing of [undefined, 'false']) {
+        await assert.rejects(addDrawingPartToJob(db, 1, body({ part_number: 'A-3', join_existing }), files()), refused);
+    }
+    assert.deepStrictEqual(snapshot(db), before);
+});
+
+test('refuses a fee drawing too, since its file would be shared', async () => {
+    const db = sharedPartDb();
+    await assert.rejects(addDrawingPartToJob(db, 1, body({ part_number: 'A-3', material: 'Fee' }), files()), refused);
+});
+
+test("joins another company's part when join_existing is the text true", async () => {
+    const db = sharedPartDb();
+    const result = await addDrawingPartToJob(db, 1, body({ part_number: 'A-3', join_existing: 'true' }), files());
+    assert.strictEqual(result.part_id, 3);
+    assert.strictEqual(result.part_created, false);
+    assert.strictEqual(result.file_ids.length, 1);
 });

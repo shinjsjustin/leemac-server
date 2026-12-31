@@ -1,6 +1,7 @@
 const { normalizePrice } = require('./price');
 const { QuoteJobError, normaliseParts } = require('./quoteJob');
 const { recalcJobTotals, withJobTotals } = require('./jobTotals');
+const { claimParts } = require('./partOwnership');
 
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
@@ -50,19 +51,17 @@ async function findPartId(db, id) {
     return rows[0].id;
 }
 
-async function createPartId(db, part) {
-    const [result] = await db.execute(
-        `INSERT IGNORE INTO part (number, description) VALUES (?, ?)`,
-        [part.partNumber, part.description]
-    );
-    if (result.affectedRows !== 0) return result.insertId;
-
-    const [rows] = await db.execute(`SELECT id FROM part WHERE number = ?`, [part.partNumber]);
-    return rows[0].id;
+// Call with the job row locked. A missing job has no company to ask about, so its line joins.
+async function claimForJob(conn, jobId, line) {
+    const [jobs] = await conn.execute(`SELECT company_id FROM job WHERE id = ?`, [jobId]);
+    const [claimed] = await claimParts(conn, jobs[0]?.company_id, [
+        jobs.length > 0 ? line : { ...line, join_existing: true },
+    ]);
+    return claimed;
 }
 
 // Links an existing part (part_id) or a part_number, created when new, to a job.
-async function addPartToJob(db, jobId, body) {
+async function linkPartToJob(db, jobId, body) {
     const input = body || {};
     if (!input.part_id && !cleanText(input.part_number)) {
         throw new JobPartError('part_id or part_number is required', BAD_REQUEST);
@@ -79,13 +78,22 @@ async function addPartToJob(db, jobId, body) {
 
     const linkedId = input.part_id ? await findPartId(db, input.part_id) : null;
     return writeWithTotals(db, jobId, async (conn) => {
-        const partId = linkedId ?? await createPartId(conn, part);
+        const { part_id: partId, created } = await claimForJob(conn, jobId, {
+            ...part,
+            part_id: linkedId,
+            part_number: part.partNumber,
+        });
         const [result] = await conn.execute(
             `INSERT INTO job_part (job_id, part_id, quantity, price, rev, material, finish, stock_size, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [jobId, partId, part.quantity, part.price, part.rev, part.material, part.finish, part.stockSize, part.details]
         );
-        return { job_part_id: result.insertId, part_id: partId };
+        return { job_part_id: result.insertId, part_id: partId, part_created: created };
     });
+}
+
+async function addPartToJob(db, jobId, body) {
+    const { part_created: _, ...added } = await linkPartToJob(db, jobId, body);
+    return added;
 }
 
 const UPDATE_FIELDS = {
@@ -135,4 +143,4 @@ async function removeJobPart(db, jobId, jobPartId) {
     });
 }
 
-module.exports = { JobPartError, addPartToJob, updateJobPart, removeJobPart };
+module.exports = { JobPartError, claimForJob, linkPartToJob, addPartToJob, updateJobPart, removeJobPart };

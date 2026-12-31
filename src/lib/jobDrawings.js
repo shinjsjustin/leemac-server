@@ -1,5 +1,5 @@
 const path = require('path');
-const { JobPartError, addPartToJob } = require('./jobParts');
+const { JobPartError, linkPartToJob } = require('./jobParts');
 const { insertPartFiles } = require('./partFiles');
 
 const BAD_REQUEST = 400;
@@ -38,8 +38,7 @@ async function addDrawingPartToJob(db, jobId, body, files) {
         await connection.beginTransaction();
         // Must precede any plain read, which would fix the transaction's snapshot before the lock wait.
         await connection.execute(`SELECT id FROM job WHERE id = ? FOR UPDATE`, [jobId]);
-        const [existing] = await connection.execute(`SELECT id FROM part WHERE number = ?`, [partNumber]);
-        const { job_part_id, part_id } = await addPartToJob(connection, jobId, {
+        const { job_part_id, part_id, part_created } = await linkPartToJob(connection, jobId, {
             part_number: partNumber,
             description: input.title,
             quantity,
@@ -48,10 +47,12 @@ async function addDrawingPartToJob(db, jobId, body, files) {
             material: input.material,
             finish: input.finish,
             stock_size: input.stock_size,
+            join_existing: input.join_existing,
+            attaches_files: true,
         });
         const file_ids = await insertPartFiles(connection, part_id, attachments);
         await connection.commit();
-        return { job_part_id, part_id, part_created: existing.length === 0, file_ids };
+        return { job_part_id, part_id, part_created, file_ids };
     } catch (e) {
         await connection.rollback();
         throw e;

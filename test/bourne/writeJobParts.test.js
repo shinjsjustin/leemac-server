@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const express = require('express');
 const { start } = require('../helpers/server');
 const { makeFakeTxDb } = require('../helpers/fakeTxDb');
+const { makePartOwnershipDb } = require('../helpers/partOwnershipDb');
 const { createWriteLimiter } = require('../../src/middleware/isBourneWrite');
 const { createBourneWriteRouter } = require('../../src/routes/bourne/write');
 
@@ -15,8 +16,7 @@ afterEach(() => {
 });
 
 const wait = () => new Promise((r) => setTimeout(r, 50));
-async function call(handlers, path, body = {}, { key = KEY } = {}) {
-    const db = makeFakeTxDb(handlers);
+async function call(handlers, path, body = {}, { key = KEY, db = makeFakeTxDb(handlers) } = {}) {
     const app = express();
     app.use(express.json());
     app.use('/w', createBourneWriteRouter({ db, limiter: createWriteLimiter({ max: 1000 }) }));
@@ -101,3 +101,35 @@ test('an unexpected error is a 500 with a short message', async () => {
     assert.strictEqual(r.status, 500);
     assert.doesNotMatch(r.json.error, /boom/);
 });
+
+// Job 1 is company 5's; part A-3 has only been used by company 6 (Acme).
+function sharedPartDb() {
+    const db = makePartOwnershipDb();
+    db.sqlite.exec(`
+        CREATE TABLE bourne_write_log (actor, method, path, status, accepted, ip, request_summary);
+        INSERT INTO company (id, name) VALUES (5, 'Mine'), (6, 'Acme');
+        UPDATE job SET company_id = 5 WHERE id = 1;
+        INSERT INTO job (id, job_number, company_id) VALUES (2, '41', 6);
+        INSERT INTO job_part (id, job_id, part_id, quantity, price) VALUES (21, 2, 3, 1, 1);
+    `);
+    return db;
+}
+const REFUSAL = {
+    error: 'Part A-3 belongs to Acme. Use a different number or join anyway.',
+    code: 'part_belongs_to_other_company',
+    lines: [{ index: 0, part_number: 'A-3', part_id: 3, companies: ['Acme'] }],
+};
+
+for (const [name, ref] of [['part_number', { part_number: 'A-3' }], ['part_id', { part_id: 3 }]]) {
+    test(`add part by ${name} answers 409 for another company's part, then joins on request`, async () => {
+        const db = sharedPartDb();
+        const refused = await call([], '/jobs/1/parts', { ...ref, quantity: 2 }, { db });
+        assert.strictEqual(refused.status, 409);
+        assert.deepStrictEqual(refused.json, REFUSAL);
+        assert.strictEqual(db.sqlite.prepare('SELECT COUNT(*) AS n FROM job_part WHERE job_id = 1').get().n, 2);
+
+        const joined = await call([], '/jobs/1/parts', { ...ref, quantity: 2, join_existing: true }, { db });
+        assert.strictEqual(joined.status, 201);
+        assert.strictEqual(joined.json.part_id, 3);
+    });
+}

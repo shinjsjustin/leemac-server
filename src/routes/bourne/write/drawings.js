@@ -1,6 +1,7 @@
 const { jobFileUpload } = require('../../../lib/jobFiles');
 const { JobPartError } = require('../../../lib/jobParts');
 const { addDrawingPartToJob } = require('../../../lib/jobDrawings');
+const { PartOwnershipError } = require('../../../lib/partOwnership');
 
 const HTTP_CREATED = 201;
 const HTTP_SERVER_ERROR = 500;
@@ -16,6 +17,7 @@ function registerDrawingRoutes(router, { db, requireJob, receive }) {
             res.status(HTTP_CREATED).json(await addDrawingPartToJob(db, req.params.id, req.body, req.files));
         } catch (e) {
             if (e instanceof JobPartError) return res.status(e.status).json({ error: e.message });
+            if (e instanceof PartOwnershipError) return res.status(e.status).json(e.body);
             console.error(e);
             res.status(HTTP_SERVER_ERROR).json({ error: 'Failed to add drawing' });
         }

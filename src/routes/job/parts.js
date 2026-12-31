@@ -2,8 +2,9 @@ const express = require('express');
 const router = express.Router();
 const db = require('../../db/db');
 const { normalizePrice } = require('../../lib/price');
-const { JobPartError, updateJobPart } = require('../../lib/jobParts');
+const { JobPartError, claimForJob, updateJobPart } = require('../../lib/jobParts');
 const { withJobTotals } = require('../../lib/jobTotals');
+const { PartOwnershipError } = require('../../lib/partOwnership');
 
 const PART_TEXT_FIELDS = ['material', 'finish', 'stock_size'];
 
@@ -15,7 +16,7 @@ const cleanText = (value) => {
 // POST domain.com/api/internal/job/jobpartjoin
 // Link a part to a job with quantity, price, revision, and details. Affects: job_part table.
 router.post('/jobpartjoin', async (req, res) => {
-    const { jobId, partId, quantity, rev, details } = req.body;
+    const { jobId, partId, quantity, rev, details, join_existing } = req.body;
 
     let price;
     try {
@@ -25,12 +26,17 @@ router.post('/jobpartjoin', async (req, res) => {
     }
 
     try {
-        const [result] = await withJobTotals(db, jobId, (conn) => conn.execute(
-            `INSERT INTO job_part (job_id, part_id, quantity, price, rev, details, material, finish, stock_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [jobId, partId, quantity, price, rev, details, ...PART_TEXT_FIELDS.map((f) => cleanText(req.body[f]))]
-        ));
+        const [result] = await withJobTotals(db, jobId, async (conn) => {
+            // Without a partId there is no part to check, and claiming would create one.
+            if (partId) await claimForJob(conn, jobId, { part_id: partId, details, join_existing });
+            return conn.execute(
+                `INSERT INTO job_part (job_id, part_id, quantity, price, rev, details, material, finish, stock_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [jobId, partId, quantity, price, rev, details, ...PART_TEXT_FIELDS.map((f) => cleanText(req.body[f]))]
+            );
+        });
         res.status(201).json({ id: result.insertId });
     } catch (e) {
+        if (e instanceof PartOwnershipError) return res.status(e.status).json(e.body);
         console.error(e);
         res.status(500).json({ error: 'Server error when linking part to job' });
     }

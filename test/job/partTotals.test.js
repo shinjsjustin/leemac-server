@@ -129,3 +129,38 @@ test('a new quote job is not created when its totals cannot be saved', async () 
     await assert.rejects(createQuoteJob(db, { company_id: 5, parts: [{ part_number: 'Q-1', quantity: 1 }] }), /totals down/);
     assert.strictEqual(db.sqlite.prepare('SELECT COUNT(*) AS n FROM job').get().n, 1);
 });
+
+// Job 1 becomes company 5's; part 3 (A-3) has only been used by company 6.
+const shareWithAcme = () => db.sqlite.exec(`
+    INSERT INTO company (id, name) VALUES (5, 'Mine'), (6, 'Acme');
+    UPDATE job SET company_id = 5 WHERE id = 1;
+    INSERT INTO job (id, job_number, company_id) VALUES (2, '41', 6);
+    INSERT INTO job_part (id, job_id, part_id, quantity, price) VALUES (21, 2, 3, 1, 1);
+`);
+
+test("jobpartjoin refuses another company's part and changes nothing", async () => {
+    shareWithAcme();
+    const before = partRows();
+    const res = await send('POST', 'jobpartjoin', joinBody);
+    assert.strictEqual(res.status, 409);
+    assert.deepStrictEqual(res.json, {
+        error: 'Part A-3 belongs to Acme. Use a different number or join anyway.',
+        code: 'part_belongs_to_other_company',
+        lines: [{ index: 0, part_number: 'A-3', part_id: 3, companies: ['Acme'] }],
+    });
+    assert.deepStrictEqual(partRows(), before);
+    assert.deepStrictEqual(jobRow(), STALE);
+});
+
+test('jobpartjoin joins when join_existing is true', async () => {
+    shareWithAcme();
+    const res = await send('POST', 'jobpartjoin', { ...joinBody, join_existing: true });
+    assert.strictEqual(res.status, 201);
+    assert.deepStrictEqual(jobRow(), totals(32.5, 35.75));
+});
+
+test('jobpartjoin on a missing job does not ask about the part', async () => {
+    shareWithAcme();
+    const res = await send('POST', 'jobpartjoin', { ...joinBody, jobId: '99' });
+    assert.strictEqual(res.status, 201);
+});
