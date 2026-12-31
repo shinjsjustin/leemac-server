@@ -268,3 +268,59 @@ test('companiesForPart lists owning companies by name and skips others', async (
     assert.deepEqual(await links.companiesForPart(db, 2), [{ id: 20, name: 'Beta' }]);
     assert.deepEqual(await links.companiesForPart(db, 99), []);
 });
+
+// A plain UPDATE, which is also how a job moved before this check existed looks.
+const moveJob = (db, jobId, companyId) => db.sqlite.exec(`UPDATE job SET company_id = ${companyId} WHERE id = ${jobId}`);
+
+test('openQuote refuses a moved job link and does not count the open', async () => {
+    const db = seed();
+    const { token } = await quoteLink(db);
+    await links.openQuote(db, token);
+    moveJob(db, 1, 20);
+    assert.equal(await links.openQuote(db, token), null);
+    assert.equal(rows(db)[0].open_count, 1);
+});
+
+test('quotePdf refuses a moved job link', async () => {
+    const db = seed();
+    const { token } = await quoteLink(db);
+    moveJob(db, 1, 20);
+    assert.equal(await links.quotePdf(db, token), null);
+});
+
+test('getLink returns null for a moved job quote link', async () => {
+    const db = seed();
+    await quoteLink(db);
+    moveJob(db, 1, 20);
+    assert.equal(await links.getLink(db, 'quote', 1), null);
+});
+
+test('createLink on a moved job makes a new link for the new company that opens', async () => {
+    const db = seed();
+    const old = await quoteLink(db);
+    moveJob(db, 1, 20);
+    const fresh = await quoteLink(db);
+    assert.notEqual(fresh.token, old.token);
+    assert.equal(fresh.company_id, 20);
+    assert.equal((await links.openQuote(db, fresh.token)).company_name, 'Beta');
+});
+
+test('the original quote link opens again after the job moves away and back', async () => {
+    const db = seed();
+    const { token } = await quoteLink(db);
+    moveJob(db, 1, 20);
+    assert.equal(await links.openQuote(db, token), null);
+    moveJob(db, 1, 10);
+    assert.equal((await links.openQuote(db, token)).company_name, 'Acme');
+    assert.equal((await links.getLink(db, 'quote', 1)).token, token);
+});
+
+test('after a move a QC link still reads for its company and openQc refuses without counting', async () => {
+    const db = seed();
+    const { token } = await qcLink(db, 10);
+    moveJob(db, 1, 20);
+    assert.equal((await links.getLink(db, 'qc', 1, 10)).token, token);
+    assert.deepEqual([...(await links.qcDrawing(db, token, 1)).content], [1, 2]);
+    assert.equal(await links.openQc(db, token), null);
+    assert.equal(rows(db)[0].open_count, 0);
+});

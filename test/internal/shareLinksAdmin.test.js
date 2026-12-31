@@ -4,6 +4,7 @@ const express = require('express');
 const { start } = require('../helpers/server');
 const { makeShareDb } = require('../helpers/shareSqliteDb');
 const { createShareLinksAdminRouter } = require('../../src/routes/shareLinksAdmin');
+const links = require('../../src/lib/shareLinks');
 
 // Job 12 (company 10) has a saved quote; job 13 has none. Part 1 belongs to company 10 through job 12.
 function seed() {
@@ -163,5 +164,20 @@ test('companies route is 400 for a bad part_id and 403 at level 1', async () => 
     });
     await mounted(1, async (call) => {
         assert.equal((await call('GET', '/companies?part_id=1')).res.status, 403);
+    });
+});
+
+test('after a job moves company GET reads no link and POST makes one for the new company', async () => {
+    await mounted(3, async (call, db) => {
+        const { json: { link } } = await call('POST', '/', QUOTE);
+        db.sqlite.exec('UPDATE job SET company_id = 11 WHERE id = 12');
+        assert.deepEqual((await call('GET', '/?type=quote&target_id=12')).json, { link: null, ready: true });
+
+        const fresh = await call('POST', '/', QUOTE);
+        assert.equal(fresh.res.status, 200);
+        assert.notEqual(fresh.json.link.token, link.token);
+        const stored = db.sqlite.prepare('SELECT company_id FROM share_link WHERE id = ?').get(fresh.json.link.id);
+        assert.equal(stored.company_id, 11);
+        assert.equal((await links.openQuote(db, fresh.json.link.token)).company_name, 'Other');
     });
 });

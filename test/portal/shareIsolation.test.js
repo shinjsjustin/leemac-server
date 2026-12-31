@@ -197,6 +197,18 @@ test('bad ids get 404 and a token in the URL is ignored', async () => {
     });
 });
 
+test('after its job moves company an old quote token gets 404 on both quote routes and counts no open', async () => {
+    const db = seed();
+    const { token } = await quoteLink(db, 1);
+    await withApp(db, async (post) => {
+        assert.equal((await post('/quote', { token })).status, 200);
+        db.sqlite.exec('UPDATE job SET company_id = 20 WHERE id = 1');
+        await assertNotFound(await post('/quote', { token }));
+        await assertNotFound(await post('/quote/pdf', { token }));
+    });
+    assert.equal(db.sqlite.prepare('SELECT open_count FROM share_link').get().open_count, 1);
+});
+
 test('a flood from one IP is limited with 429', async () => {
     const db = seed();
     await withApp(db, async (post) => {

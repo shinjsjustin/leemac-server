@@ -29,6 +29,9 @@ const parseJson = (value) => (typeof value === 'string' ? JSON.parse(value) : va
 const isId = (value) => Number.isInteger(value) && value > 0;
 
 const LINK_COLUMNS = 'id, type, token, job_id, part_id, company_id, created_at, expires_at, open_count, last_opened_at';
+// A quote link opens by token alone, so it must stop once its job belongs to another company.
+const SAME_COMPANY = `(share_link.type <> '${QUOTE}'
+    OR share_link.company_id = (SELECT job.company_id FROM job WHERE job.id = share_link.job_id))`;
 
 // Admin side. QC links are per company; a quote link takes its company from the job.
 async function getLink(db, type, targetId, companyId) {
@@ -36,7 +39,7 @@ async function getLink(db, type, targetId, companyId) {
     const [rows] = await db.execute(
         `SELECT ${LINK_COLUMNS} FROM share_link
          WHERE type = ? AND ${isQuote ? 'job_id' : 'part_id'} = ? ${isQuote ? '' : 'AND company_id = ?'}
-           AND turned_off_at IS NULL AND expires_at > ?
+           AND turned_off_at IS NULL AND expires_at > ? AND ${SAME_COMPANY}
          ORDER BY id DESC LIMIT 1`,
         isQuote ? [type, targetId, sqlTime(new Date())] : [type, targetId, companyId, sqlTime(new Date())]
     );
@@ -102,7 +105,7 @@ async function turnOff(db, id) {
 async function liveLink(db, type, token) {
     const [rows] = await db.execute(
         `SELECT id, job_id, part_id, company_id FROM share_link
-         WHERE token = ? AND type = ? AND turned_off_at IS NULL AND expires_at > ?`,
+         WHERE token = ? AND type = ? AND turned_off_at IS NULL AND expires_at > ? AND ${SAME_COMPANY}`,
         [String(token), type, sqlTime(new Date())]
     );
     return rows[0] || null;
